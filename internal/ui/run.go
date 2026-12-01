@@ -28,27 +28,27 @@ func RunQuery(cfg config.Config, q string) error {
 func Banner(subtitle string) string {
 	var b strings.Builder
 	for _, l := range moodStill {
-		b.WriteString("  " + sNox.Render(l) + "\n")
+		b.WriteString("  " + defaultStyles.sNox.Render(l) + "\n")
 	}
-	b.WriteString("\n  " + sBold.Render(app.Name) + " " + sDim.Render(app.Version))
+	b.WriteString("\n  " + defaultStyles.sBold.Render(app.Name) + " " + defaultStyles.sDim.Render(app.Version))
 	if subtitle != "" {
-		b.WriteString("  " + sMuted.Render(subtitle))
+		b.WriteString("  " + defaultStyles.sMuted.Render(subtitle))
 	}
 	return b.String() + "\n"
 }
 
 // Accent / Dim style helpers for the CLI layer.
-func Accent(s string) string { return sAccent.Render(s) }
-func Dim(s string) string    { return sDim.Render(s) }
-func OK(s string) string     { return sOK.Render(s) }
-func Bold(s string) string   { return sBold.Render(s) }
-func Muted(s string) string  { return sMuted.Render(s) }
+func Accent(s string) string { return defaultStyles.sAccent.Render(s) }
+func Dim(s string) string    { return defaultStyles.sDim.Render(s) }
+func OK(s string) string     { return defaultStyles.sOK.Render(s) }
+func Bold(s string) string   { return defaultStyles.sBold.Render(s) }
+func Muted(s string) string  { return defaultStyles.sMuted.Render(s) }
 
 // Alert is a bold red line the user must not miss.
-func Alert(s string) string { return sAccent.Bold(true).Render(s) }
+func Alert(s string) string { return defaultStyles.sAccent.Bold(true).Render(s) }
 
 // Rule is a faint horizontal line for the CLI screens.
-func Rule(w int) string { return sRule.Render(strings.Repeat("─", w)) }
+func Rule(w int) string { return defaultStyles.sRule.Render(strings.Repeat("─", w)) }
 
 // ---------------------------------------------------------------- jedkx-cli nox
 
@@ -112,8 +112,8 @@ func (m noxModel) View() string {
 	if face == nil {
 		face = idle[0].lines
 	}
-	art := sNox.Render(strings.Join(face, "\n"))
-	cap := sDim.Render("hi, I'm " + app.Mascot + " — I live in your terminal.  any key to leave")
+	art := defaultStyles.sNox.Render(strings.Join(face, "\n"))
+	cap := defaultStyles.sDim.Render("hi, I'm " + app.Mascot + " — I live in your terminal.  any key to leave")
 	return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, art+"\n\n"+cap)
 }
 

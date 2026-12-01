@@ -19,6 +19,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
 	"github.com/jedkx/jedkx-cli/internal/app"
@@ -81,6 +82,15 @@ func TestScreenshots(t *testing.T) {
 	}
 	const W, H = 104, 30
 	write("list", "jedkx-cli", shot(W, H, nil), W, H)
+	write("themes", "jedkx-cli · themes", shot(78, 15, func(m *Model) {
+		m.settings = settingsScreen{open: true, themePicker: true}
+	}), 78, 15)
+	for _, palette := range config.Palettes() {
+		write("theme-"+palette.ID, palette.Name, shot(W, H, func(m *Model) {
+			m.cfg.Theme, m.cfg.AccentColor = palette.ID, palette.Accent
+			m.styles = stylesFor(palette)
+		}), W, H)
+	}
 	write("preview", "jedkx-cli · preview", shot(W, 38, func(m *Model) {
 		m.previewOn = true
 		m.preview = []source.Turn{
@@ -135,13 +145,14 @@ func TestScreenshots(t *testing.T) {
 
 const (
 	cw, lh, pad, bar = 8.4, 18.0, 16.0, 30.0
-	bg               = "#020202"
-	fgDefault        = "#f5f5f5"
+	bg               = "#101216"
+	fgDefault        = "#dfe3ea"
 )
 
 type run struct {
 	text string
 	fg   string
+	bg   string
 	bold bool
 }
 
@@ -151,10 +162,10 @@ func toSVG(title, s string, cols, rows int) string {
 	width := float64(cols)*cw + 2*pad
 	height := float64(rows)*lh + 2*pad + bar
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%.0f" height="%.0f" viewBox="0 0 %.0f %.0f" font-family="'Cascadia Mono','JetBrains Mono',Consolas,Menlo,monospace" font-size="14">`+"\n", width, height, width, height)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%.0f" height="%.0f" viewBox="0 0 %.0f %.0f" font-family="Consolas,'Cascadia Mono',Menlo,monospace" font-size="14">`+"\n", width, height, width, height)
 	fmt.Fprintf(&b, `<rect width="100%%" height="100%%" rx="10" fill="%s" stroke="#1f1f1f"/>`+"\n", bg)
-	fmt.Fprintf(&b, `<path d="M10 0 H%.0f a10 10 0 0 1 10 10 V%.0f H0 V10 a10 10 0 0 1 10 -10 Z" fill="#0d0d0d"/><rect y="%.0f" width="100%%" height="1" fill="#1f1f1f"/>`+"\n", width-10, bar, bar)
-	for i, c := range []string{"#3a3a3a", "#3a3a3a", "#ff3333"} {
+	fmt.Fprintf(&b, `<path d="M10 0 H%.0f a10 10 0 0 1 10 10 V%.0f H0 V10 a10 10 0 0 1 10 -10 Z" fill="#1d2027"/><rect y="%.0f" width="100%%" height="1" fill="#313742"/>`+"\n", width-10, bar, bar)
+	for i, c := range []string{"#353d48", "#353d48", config.DefaultAccentColor} {
 		fmt.Fprintf(&b, `<circle cx="%d" cy="15" r="5" fill="%s"/>`, 18+i*16, c)
 	}
 	fmt.Fprintf(&b, `<text x="%.0f" y="19.5" fill="#6b6b6b" font-size="12" text-anchor="middle">%s</text>`+"\n", width/2, html.EscapeString(title))
@@ -165,6 +176,11 @@ func toSVG(title, s string, cols, rows int) string {
 		y := bar + pad + float64(row)*lh + 13
 		col := 0
 		for _, r := range parse(line) {
+			cells := ansi.StringWidth(r.text)
+			if r.bg != "" && cells > 0 {
+				fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s"/>`+"\n",
+					pad+float64(col)*cw, y-13, float64(cells)*cw, lh, r.bg)
+			}
 			if strings.TrimSpace(r.text) != "" {
 				weight := ""
 				if r.bold {
@@ -173,21 +189,21 @@ func toSVG(title, s string, cols, rows int) string {
 				fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" fill="%s"%s xml:space="preserve">%s</text>`+"\n",
 					pad+float64(col)*cw, y, r.fg, weight, html.EscapeString(r.text))
 			}
-			col += len([]rune(r.text))
+			col += cells
 		}
 	}
 	b.WriteString("</svg>\n")
 	return b.String()
 }
 
-// parse splits one line into runs by SGR truecolor foreground and bold.
+// parse splits one line into runs by SGR truecolor and bold.
 func parse(line string) []run {
 	var out []run
 	cur := run{fg: fgDefault}
 	var text strings.Builder
 	flush := func() {
 		if text.Len() > 0 {
-			out = append(out, run{text.String(), cur.fg, cur.bold})
+			out = append(out, run{text.String(), cur.fg, cur.bg, cur.bold})
 			text.Reset()
 		}
 	}
@@ -216,19 +232,26 @@ func apply(c *run, params string) {
 	for i := 0; i < len(p); i++ {
 		switch p[i] {
 		case "", "0":
-			c.fg, c.bold = fgDefault, false
+			c.fg, c.bg, c.bold = fgDefault, "", false
 		case "1":
 			c.bold = true
 		case "22":
 			c.bold = false
 		case "39":
 			c.fg = fgDefault
-		case "38":
+		case "49":
+			c.bg = ""
+		case "38", "48":
 			if i+4 < len(p) && p[i+1] == "2" {
 				r, _ := strconv.Atoi(p[i+2])
 				g, _ := strconv.Atoi(p[i+3])
 				bl, _ := strconv.Atoi(p[i+4])
-				c.fg = fmt.Sprintf("#%02x%02x%02x", r, g, bl)
+				color := fmt.Sprintf("#%02x%02x%02x", r, g, bl)
+				if p[i] == "38" {
+					c.fg = color
+				} else {
+					c.bg = color
+				}
 				i += 4
 			}
 		}

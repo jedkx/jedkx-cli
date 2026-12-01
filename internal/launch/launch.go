@@ -19,9 +19,24 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/jedkx/jedkx-cli/internal/chatview"
+	"github.com/jedkx/jedkx-cli/internal/config"
 	"github.com/jedkx/jedkx-cli/internal/paths"
 	"github.com/jedkx/jedkx-cli/internal/setup"
 )
+
+// PrepareChat applies the selected presentation to a Claude session launch.
+func PrepareChat(cmd *exec.Cmd, cfg config.Config) error {
+	if !claudeInside(cmd) ||
+		(len(cmd.Args) > 1 && cmd.Args[1] == "/login") {
+		return nil
+	}
+	palette := cfg.Palette()
+	return chatview.Prepare(cmd, chatview.Options{
+		Mod: cfg.ClaudeChatView, ReplyFrame: cfg.ClaudeReplyFrame,
+		ChartAccent: palette.ChartAccent, FlowchartAccent: palette.FlowchartAccent,
+	})
+}
 
 // HostKind is the terminal multiplexer that can open panes and tabs for us.
 type HostKind int
@@ -103,16 +118,12 @@ func wt(cmd *exec.Cmd, sub, title string, extra ...string) error {
 	if err := Ready(cmd); err != nil {
 		return err
 	}
-	// wt.exe splits its command line on ';' — a title like "fix; test" would break it
-	title = strings.ReplaceAll(title, ";", `\;`)
-	// Codex keeps this title (it would rename the tab otherwise); a Claude tab
-	// takes the chat's name from the tab hook as the chat gets named / renamed
-	args := []string{"-w", "0", sub, "--title", title}
-	if !claudeInside(cmd) {
-		args = append(args, "--suppressApplicationTitle")
-	}
+	args := []string{"-w", "0", sub}
+	isClaude := claudeInside(cmd)
+	cfg := config.Load()
+	args = append(args, wtTitleArgs(title, isClaude, cfg.FixedClaudeTitle)...)
 	args = append(args, extra...)
-	if setup.ProfileReady() { // same jedkx look in the new tab or pane
+	if setup.ProfileReady() {
 		args = append(args, "-p", setup.ProfileName)
 	}
 	if cmd.Dir != "" {
@@ -123,6 +134,19 @@ func wt(cmd *exec.Cmd, sub, title string, extra ...string) error {
 		args = append(args, strings.ReplaceAll(a, ";", `\;`))
 	}
 	return exec.Command(exe, args...).Start()
+}
+
+func wtTitleArgs(title string, claude, fixedClaudeTitle bool) []string {
+	if claude && !fixedClaudeTitle {
+		// Windows Terminal profiles can suppress application titles by default.
+		return []string{"--useApplicationTitle"}
+	}
+	// wt.exe uses ';' as a command separator.
+	args := []string{"--title", strings.ReplaceAll(title, ";", `\;`)}
+	if claude {
+		return append(args, "--useApplicationTitle") // allow the fixed-title hook to rename it
+	}
+	return append(args, "--suppressApplicationTitle")
 }
 
 func tmux(cmd *exec.Cmd, sub string, extra ...string) error {

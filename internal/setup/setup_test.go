@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/jedkx/jedkx-cli/internal/config"
 )
 
 func fakeHome(t *testing.T) string {
@@ -110,6 +112,88 @@ func TestUndoKeepsUserChange(t *testing.T) {
 	}
 }
 
+func TestThemePaletteAppliesToClaudeAndTerminal(t *testing.T) {
+	fakeHome(t)
+	cfg := config.Default()
+	cfg.Theme = "rose-pine-dawn"
+	cfg.AccentColor = ""
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	var claude struct {
+		Base      string
+		Overrides map[string]string
+	}
+	if err := json.Unmarshal(claudeThemeJSON(config.Load()), &claude); err != nil {
+		t.Fatal(err)
+	}
+	var terminal struct{ Schemes []map[string]string }
+	if err := json.Unmarshal(fragment(), &terminal); err != nil {
+		t.Fatal(err)
+	}
+	scheme := terminal.Schemes[0]
+	if claude.Base != "light" || claude.Overrides["claude"] != "#61508c" ||
+		scheme["cursorColor"] != claude.Overrides["claude"] ||
+		scheme["background"] != "#f1e8df" || scheme["foreground"] != claude.Overrides["text"] {
+		t.Fatalf("Claude and Terminal are out of sync: %+v, %+v", claude, scheme)
+	}
+}
+
+func TestClaudeProgressMigration(t *testing.T) {
+	for _, tt := range []struct {
+		name, current, previous, want string
+	}{
+		{"previously unset", "false", "null", ""},
+		{"previously enabled", "false", "true", "true"},
+		{"previously disabled", "false", "false", "false"},
+		{"enabled by user after setup", "true", "null", "true"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeHome(t)
+			sp := filepath.Join(dir, ".claude", "settings.json")
+			if err := os.WriteFile(sp, []byte(`{"`+progressSetting+`":`+tt.current+`}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := saveState(state{
+				Claude:     true,
+				PrevClaude: map[string]json.RawMessage{progressSetting: json.RawMessage(tt.previous)},
+				OurClaude:  map[string]json.RawMessage{progressSetting: json.RawMessage("false")},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			cfg := config.Default()
+			cfg.AccentColor = "#5599cc"
+			cfg.ClaudeColors = map[string]string{"userMessageBackground": "#112233"}
+			if err := config.Save(cfg); err != nil {
+				t.Fatal(err)
+			}
+			if err := Claude("j.exe"); err != nil {
+				t.Fatal(err)
+			}
+			theme, err := os.ReadFile(themeFile())
+			if err != nil || !strings.Contains(string(theme), `"claude": "#5599cc"`) ||
+				!strings.Contains(string(theme), `"userMessageBackground": "#112233"`) {
+				t.Fatalf("Claude accent: %s, %v", theme, err)
+			}
+			for _, undo := range []bool{false, true} {
+				if undo {
+					if err := Undo(io.Discard); err != nil {
+						t.Fatal(err)
+					}
+				}
+				obj, err := readObject(sp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				v, _ := obj.get(progressSetting)
+				if string(v) != tt.want {
+					t.Fatalf("undo=%v: progress setting = %q, want %q", undo, v, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestTerminalFragment(t *testing.T) {
 	fakeHome(t)
 	if err := Terminal(`C:\x\jedkx-cli.exe`); err != nil {
@@ -195,6 +279,59 @@ func TestWindowsTerminalRoundTrip(t *testing.T) {
 	_ = Undo(io.Discard)
 	if back, _ := os.ReadFile(wt); string(back) != orig {
 		t.Fatalf("not restored:\n%s", back)
+	}
+}
+
+func TestTerminalChromeFollowsPaletteOnlyWhenSelected(t *testing.T) {
+	home := fakeHome(t)
+	wt := filepath.Join(home, "local", "Microsoft", "Windows Terminal", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(wt), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original := `{"theme":"jedkx","defaultProfile":"mine","themes":[{"name":"mine"},{"name":"jedkx"},{"name":"last"}]}`
+	if err := os.WriteFile(wt, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Theme, cfg.AccentColor = "rose-pine-dawn", "#61508c"
+	if err := refreshTerminalChrome(cfg); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := readObject(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	themes, _ := obj.get("themes")
+	var list []json.RawMessage
+	if err := json.Unmarshal(themes, &list); err != nil || len(list) != 3 {
+		t.Fatalf("invalid themes: %s, %v", themes, err)
+	}
+	if !sameJSON(list[0], json.RawMessage(`{"name":"mine"}`)) ||
+		!sameJSON(list[2], json.RawMessage(`{"name":"last"}`)) {
+		t.Fatalf("other themes changed: %s", themes)
+	}
+	var chrome struct {
+		TabRow map[string]string
+		Window map[string]any
+	}
+	if err := json.Unmarshal(list[1], &chrome); err != nil ||
+		chrome.Window["frame"] != "#61508c" || chrome.Window["applicationTheme"] != "light" ||
+		chrome.TabRow["background"] != "#fffbf5" {
+		t.Fatalf("wrong window palette: %s, %v", list[1], err)
+	}
+	if value, _ := obj.get("defaultProfile"); string(value) != `"mine"` {
+		t.Fatalf("default profile changed: %s", value)
+	}
+	obj.set("theme", json.RawMessage(`"mine"`))
+	if err := writeObject(wt, obj); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(wt)
+	if err := refreshTerminalChrome(config.Default()); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(wt); string(after) != string(before) {
+		t.Fatal("the user's active window theme was overwritten")
 	}
 }
 

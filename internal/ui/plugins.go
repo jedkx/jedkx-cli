@@ -118,10 +118,10 @@ func (m Model) plugView() string {
 			nm++
 		}
 	}
-	left := " " + sBold.Render("PLUGINS & MCP") + sDim.Render(fmt.Sprintf("  %d plugins · %d mcp", np, nm))
+	left := " " + m.styles.sBold.Render("PLUGINS & MCP") + m.styles.sDim.Render(fmt.Sprintf("  %d plugins · %d mcp", np, nm))
 	right := m.tabsFit(w - ansi.StringWidth(left) - 2)
 	gap := max(1, w-ansi.StringWidth(left)-ansi.StringWidth(right))
-	b.WriteString(ansi.Truncate(left+strings.Repeat(" ", gap)+right, w-1, "…") + "\n" + sRule.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(ansi.Truncate(left+strings.Repeat(" ", gap)+right, w-1, "…") + "\n" + m.styles.sRule.Render(strings.Repeat("─", w)) + "\n")
 	rows := m.libRows()
 	for r := 0; r < rows; r++ {
 		i := m.plugOffset + r
@@ -131,7 +131,7 @@ func (m Model) plugView() string {
 				if m.plugBusy != "" {
 					msg = m.plugBusy
 				}
-				b.WriteString(ansi.Truncate("  "+sDim.Render(msg), w-1, "…") + "\n")
+				b.WriteString(ansi.Truncate("  "+m.styles.sDim.Render(msg), w-1, "…") + "\n")
 				continue
 			}
 			b.WriteString("\n")
@@ -140,33 +140,33 @@ func (m Model) plugView() string {
 		e := m.plugItems[i]
 		bar := "  "
 		nmTxt := padRight(ansi.Truncate(e.Name, 39, "…"), 40)
-		name := sTitle.Render(nmTxt)
+		name := m.styles.sTitle.Render(nmTxt)
 		if i == m.plugCursor {
-			bar, name = sSelBar.Render("▌ "), sBold.Render(nmTxt)
+			bar, name = m.accent().Bold(true).Render("▌ "), m.styles.sBold.Render(nmTxt)
 		}
-		state := sOK.Render("on  ")
+		state := m.styles.sOK.Render("on  ")
 		if !e.Enabled {
-			state = sDim.Render("off ")
+			state = m.styles.sDim.Render("off ")
 		}
-		kind := sNeon.Render(padRight(e.Kind, 8))
+		kind := m.styles.sNeon.Render(padRight(e.Kind, 8))
 		extra := e.Version + " · " + e.Scope
 		if e.Kind == "mcp" {
 			extra = e.Detail
 		}
-		line := bar + state + kind + name + sDim.Render(extra)
+		line := bar + state + kind + name + m.styles.sDim.Render(extra)
 		b.WriteString(ansi.Truncate(line, w-1, "…") + "\n")
 	}
-	b.WriteString(sRule.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(m.styles.sRule.Render(strings.Repeat("─", w)) + "\n")
 	switch {
 	case m.plugAsk && m.plugCursor < len(m.plugItems):
-		b.WriteString(ansi.Truncate("  "+sAccent.Render("remove "+m.plugItems[m.plugCursor].Name+"?")+"  "+keys("y", "remove", "n", "keep"), w-1, "…") + "\n\n")
+		b.WriteString(ansi.Truncate("  "+m.accent().Render("remove "+m.plugItems[m.plugCursor].Name+"?")+"  "+m.keys("y", "remove", "n", "keep"), w-1, "…") + "\n\n")
 	case m.plugBusy != "" && len(m.plugItems) > 0:
-		b.WriteString(ansi.Truncate("  "+sNeon.Render(m.plugBusy), w-1, "…") + "\n\n")
+		b.WriteString(ansi.Truncate("  "+m.styles.sNeon.Render(m.plugBusy), w-1, "…") + "\n\n")
 	default:
-		b.WriteString(ansi.Truncate("  "+sDim.Render("changes go through Claude Code; restart open chats to use them"), w-1, "…") + "\n\n")
+		b.WriteString(ansi.Truncate("  "+m.styles.sDim.Render("changes go through Claude Code; restart open chats to use them"), w-1, "…") + "\n\n")
 	}
-	l1 := keys("enter", "on / off", "u", "update", "d", "remove")
-	l2 := keys("tab", "next tab", "esc", "back to chats", "ctrl+r", "refresh", "?", "help")
+	l1 := m.keys("enter", "on / off", "u", "update", "d", "remove")
+	l2 := m.keys("tab", "next tab", "esc", "back to chats", "ctrl+r", "refresh", "?", "help")
 	b.WriteString("\n" + ansi.Truncate(" "+l1, w-1, "…") + "\n" + ansi.Truncate(" "+l2, w-1, "…"))
 	return b.String()
 }

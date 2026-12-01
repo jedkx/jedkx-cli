@@ -141,6 +141,10 @@ func (m Model) updateKeys(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "?":
 		m.help = !m.help
+	case ",":
+		return m.openSettings(), nil
+	case "i":
+		return m.openReader()
 	case "!":
 		m.showLog = true
 	case "/":
@@ -312,7 +316,7 @@ func (m Model) updateKeys(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			cmd := a.Resume(it.Session)
 			cmd.Args = append(cmd.Args, "/compact")
-			return m.run(cmd, "compact "+it.Label(), newTab, "")
+			return m.resume(cmd, it, "compact "+it.Label(), newTab)
 		}
 	case "ctrl+o", ".": // the project in VS Code ("." as on GitHub)
 		if it, ok := m.selected(); ok {
@@ -373,6 +377,10 @@ func (m Model) open(at place) (tea.Model, tea.Cmd) {
 	if a == nil {
 		return m, nil
 	}
+	return m.resume(a.Resume(it.Session), it, it.Label(), at)
+}
+
+func (m Model) resume(cmd *exec.Cmd, it catalog.Item, title string, at place) (tea.Model, tea.Cmd) {
 	if o, open := launch.IsOpen(it.Key()); open { // already running: go there, not a second copy
 		if o.Where == "pane" {
 			m.say("already open beside the list (alt+← → moves between panes)", false)
@@ -382,7 +390,25 @@ func (m Model) open(at place) (tea.Model, tea.Cmd) {
 		title := o.Title
 		return m, func() tea.Msg { return focusMsg{title, launch.Focus(title)} }
 	}
-	return m.run(a.Resume(it.Session), it.Label(), at, it.Key())
+	if it.Tool != "claude" {
+		return m.run(cmd, title, at, it.Key())
+	}
+	if m.checkingClaude {
+		return m, nil
+	}
+	m.checkingClaude = true
+	m.say("checking whether the Claude chat is open…", false)
+	return m, func() tea.Msg {
+		return claudeResumeChecked{cmd, title, at, it.Key(), launch.ClaudeActive(it.ID, cmd.Dir)}
+	}
+}
+
+type claudeResumeChecked struct {
+	cmd       *exec.Cmd
+	title     string
+	at        place
+	key       string
+	alreadyUp bool
 }
 
 // handOff continues a chat in the other tool: the chat goes to a Markdown file
@@ -449,6 +475,10 @@ func (m Model) run(cmd *exec.Cmd, title string, at place, key string) (tea.Model
 	if err := launch.Ready(cmd); err != nil {
 		m.say(err.Error(), true)
 		m.react(moodSurprised)
+		return m, nil
+	}
+	if err := launch.PrepareChat(cmd, m.cfg); err != nil {
+		m.say(err.Error(), true)
 		return m, nil
 	}
 	if at == splitPane { // may first wait for the old pane to close: not on the UI

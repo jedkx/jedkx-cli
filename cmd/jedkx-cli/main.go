@@ -713,8 +713,14 @@ func resumeLast(cfg config.Config) error {
 	if a == nil {
 		return errors.New("unknown tool " + last.Tool)
 	}
-	fmt.Println(ui.Dim("  continuing: ") + last.Label())
 	cmd := a.Resume(last.Session)
+	if _, open := launch.IsOpen(last.Key()); open || (last.Tool == "claude" && launch.ClaudeActive(last.ID, cmd.Dir)) {
+		return errors.New("this chat is already open; continue in the existing session")
+	}
+	fmt.Println(ui.Dim("  continuing: ") + last.Label())
+	if err := launch.PrepareChat(cmd, cfg); err != nil {
+		return err
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }

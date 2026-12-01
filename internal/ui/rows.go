@@ -320,7 +320,7 @@ func (m *Model) foldAll() {
 func (m Model) groupLine(r row, sel bool) string {
 	bar := "  "
 	if sel {
-		bar = sSelBar.Render("▌ ")
+		bar = m.accent().Bold(true).Render("▌ ")
 	}
 	arrow := "▾ "
 	if m.folded[r.group] && m.search.Value() == "" {
@@ -330,10 +330,7 @@ func (m Model) groupLine(r row, sel bool) string {
 	if name == "" {
 		name = strings.ToUpper(r.group)
 	}
-	st := sNeon
-	if sel {
-		st = sNeon.Bold(true)
-	}
+	st := m.accent().Bold(true)
 	if r.group == pinnedGroup {
 		name = "● PINNED"
 	}
@@ -346,20 +343,23 @@ func (m Model) groupLine(r row, sel bool) string {
 			latest = u
 		}
 	}
-	right := sMuted.Render(fmt.Sprint(r.n))
+	right := m.styles.sMuted.Render(fmt.Sprint(r.n))
 	if m.w >= 50 {
-		right += sDim.Render(" · " + ago(latest))
+		right += m.styles.sDim.Render(" · " + ago(latest))
 	}
 	if picked > 0 {
-		right = sNeon.Render(fmt.Sprintf("✓%d  ", picked)) + right
+		right = m.styles.sNeon.Render(fmt.Sprintf("✓%d  ", picked)) + right
 	}
-	left := bar + sAccent.Render(arrow) + st.Render(ansi.Truncate(name, max(4, m.w-22), "…")) + " "
+	if sel {
+		st = st.Background(m.styles.cSelect)
+	}
+	left := bar + m.accent().Render(arrow) + st.Render(ansi.Truncate(name, max(4, m.w-22), "…")) + " "
 	// a faint rule runs from the name to the numbers, like a section divider
 	fill := m.w - 1 - ansi.StringWidth(left) - ansi.StringWidth(right) - 1
 	if fill < 2 {
 		return ansi.Truncate(left+" "+right, m.w-1, "")
 	}
-	return left + sRule.Render(strings.Repeat("─", fill)) + " " + right
+	return left + m.styles.sRule.Render(strings.Repeat("─", fill)) + " " + right
 }
 
 // firstSession puts the cursor on the first session instead of its group header.

@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,13 +13,25 @@ import (
 	"github.com/jedkx/jedkx-cli/internal/paths"
 )
 
+const (
+	DefaultAccentColor = "#e64336"
+	DefaultDoneColor   = "#244741"
+)
+
 // Config is the full settings file. Zero value is never used directly: Load applies defaults.
 type Config struct {
-	UpdateCheck bool `json:"update_check"` // on every start, in the background, GitHub Releases only
-	AutoUpdate  bool `json:"auto_update"`  // apply updates without asking
-	Animation   bool `json:"animation"`    // Nox animation in the TUI
-	ShowClaude  bool `json:"show_claude"`  // list Claude Code chats
-	ShowCodex   bool `json:"show_codex"`   // list Codex chats
+	UpdateCheck      bool              `json:"update_check"` // on every start, in the background, GitHub Releases only
+	AutoUpdate       bool              `json:"auto_update"`  // apply updates without asking
+	Animation        bool              `json:"animation"`    // Nox animation in the TUI
+	ShowClaude       bool              `json:"show_claude"`  // list Claude Code chats
+	ShowCodex        bool              `json:"show_codex"`   // list Codex chats
+	AccentColor      string            `json:"accent_color"`
+	Theme            string            `json:"theme,omitempty"`
+	DoneColor        string            `json:"done_color"`
+	FixedClaudeTitle bool              `json:"fixed_claude_title"`
+	ClaudeColors     map[string]string `json:"claude_colors,omitempty"`
+	ClaudeChatView   bool              `json:"claude_chat_view,omitempty"`
+	ClaudeReplyFrame bool              `json:"claude_reply_frame,omitempty"`
 }
 
 // Hidden returns the tools the user chose not to list.
@@ -35,7 +48,10 @@ func Hidden(c Config) []string {
 
 // Default is what a fresh install uses.
 func Default() Config {
-	return Config{UpdateCheck: true, AutoUpdate: true, Animation: true, ShowClaude: true, ShowCodex: true}
+	return Config{
+		UpdateCheck: true, AutoUpdate: true, Animation: true, ShowClaude: true, ShowCodex: true,
+		AccentColor: DefaultAccentColor, DoneColor: DefaultDoneColor,
+	}
 }
 
 // File is the settings path.
@@ -46,9 +62,38 @@ func Load() Config {
 	c := Default()
 	b, err := os.ReadFile(File())
 	if err == nil {
+		c.AccentColor = ""
 		_ = json.Unmarshal(b, &c)
 	}
+	var previousDefault string
+	switch c.Theme {
+	case "claude-auto", "claude-dark", "claude-dark-ansi", "claude-dark-daltonized":
+		previousDefault = "#d97757"
+	case "claude-light", "claude-light-ansi", "claude-light-daltonized":
+		previousDefault = "#9e4c34"
+	}
+	if previousDefault != "" {
+		c.Theme = classic.ID
+		if strings.EqualFold(c.AccentColor, previousDefault) {
+			c.AccentColor = ""
+		}
+	}
+	if !ValidColor(c.AccentColor) {
+		c.AccentColor = c.Palette().Accent
+	}
+	if !ValidColor(c.DoneColor) {
+		c.DoneColor = DefaultDoneColor
+	}
 	return c
+}
+
+// ValidColor accepts the six-digit RGB format used by the settings screen.
+func ValidColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	_, err := hex.DecodeString(s[1:])
+	return err == nil
 }
 
 // Save writes settings atomically.
@@ -62,11 +107,13 @@ func Save(c Config) error {
 
 // keys maps "update.check" style names to fields.
 var keys = map[string]func(*Config) *bool{
-	"update.check": func(c *Config) *bool { return &c.UpdateCheck },
-	"update.auto":  func(c *Config) *bool { return &c.AutoUpdate },
-	"animation":    func(c *Config) *bool { return &c.Animation },
-	"claude":       func(c *Config) *bool { return &c.ShowClaude },
-	"codex":        func(c *Config) *bool { return &c.ShowCodex },
+	"update.check":       func(c *Config) *bool { return &c.UpdateCheck },
+	"update.auto":        func(c *Config) *bool { return &c.AutoUpdate },
+	"animation":          func(c *Config) *bool { return &c.Animation },
+	"claude":             func(c *Config) *bool { return &c.ShowClaude },
+	"claude.chat-view":   func(c *Config) *bool { return &c.ClaudeChatView },
+	"claude.reply-frame": func(c *Config) *bool { return &c.ClaudeReplyFrame },
+	"codex":              func(c *Config) *bool { return &c.ShowCodex },
 }
 
 // Keys lists settable keys.

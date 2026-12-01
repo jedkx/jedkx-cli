@@ -40,14 +40,14 @@ func ctxWindow(ctx int) int {
 
 // tokStyle colours the count by how full the context is: faint, then dark
 // amber, then dark red when /compact is near (Claude compacts by itself at the end).
-func tokStyle(c tokCount) lipgloss.Style {
+func (s paletteStyles) tokStyle(c tokCount) lipgloss.Style {
 	switch p := c.Ctx * 100 / ctxWindow(c.Ctx); {
 	case p >= 80:
-		return sCtxFull
+		return s.sCtxFull
 	case p >= 60:
-		return sCtxHalf
+		return s.sCtxHalf
 	}
-	return sRule
+	return s.sRule
 }
 
 type tokensMsg map[string]tokCount

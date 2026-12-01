@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,115 @@ func TestViewFits(t *testing.T) {
 		if s := ansi.Strip(out); !strings.Contains(s, "Compare") && !strings.Contains(s, "Script") {
 			t.Errorf("%dx%d: session missing:\n%s", size[0], size[1], s)
 		}
+	}
+}
+
+func TestSettingsColorPersists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	m, _ := New(config.Default()).updateKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(",")})
+	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
+	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("#xyzzzz")})
+	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
+	if cfg := config.Load(); cfg.AccentColor != config.DefaultAccentColor || !m.(Model).settings.editing {
+		t.Fatal("invalid color was saved or closed the editor")
+	}
+	edit := m.(Model)
+	edit.settings.input.SetValue("#3388FF")
+	m, _ = edit.updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
+	if config.Load().AccentColor != "#3388ff" || m.(Model).cfg.AccentColor != "#3388ff" {
+		t.Fatal("valid color was not saved and applied")
+	}
+	edit = m.(Model)
+	edit.settings.claudeColors = true
+	edit.settings.cursor = 2 // user message background
+	edit.settings.input.SetValue("#192738")
+	edit.settings.editing = true
+	m, _ = edit.updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
+	if config.Load().ClaudeColors["userMessageBackground"] != "#192738" {
+		t.Fatal("Claude message background did not save as a separate override")
+	}
+	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	if len(config.Load().ClaudeColors) != 0 || config.Load().AccentColor != "#3388ff" {
+		t.Fatal("reset did not remove just the Claude override")
+	}
+}
+
+func TestThemePickerPersistsPaletteAndOverrides(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	m := New(config.Default())
+	m.w, m.h = 90, 20
+	m = m.openSettings()
+	m.settings.cursor = themeSetting
+	next, _ := m.updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(Model)
+	picker := ansi.Strip(m.View())
+	if !strings.Contains(picker, "Classic Cyan") || !strings.Contains(picker, "Classic Violet") ||
+		!strings.Contains(picker, "Classic Amber") || strings.Contains(picker, "Claude Dark") {
+		t.Fatalf("unexpected picker entries: %s", picker)
+	}
+	m = m.updateThemePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	cfg := config.Load()
+	if cfg.Theme != "jedkx-classic" || cfg.AccentColor != config.DefaultAccentColor {
+		t.Fatalf("Classic was not selected by default: %+v", cfg)
+	}
+	selectTheme := func(id string) {
+		index := slices.IndexFunc(config.Palettes(), func(p config.Palette) bool { return p.ID == id })
+		if index < 0 {
+			t.Fatalf("palette %s is missing", id)
+		}
+		m.settings.themePicker, m.settings.cursor = true, index
+		m = m.updateThemePicker(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	selectTheme("classic-cyan")
+	cfg = config.Load()
+	if cfg.Theme != "classic-cyan" || cfg.AccentColor != "#56dfff" || cfg.Palette().Background != "#020202" {
+		t.Fatalf("Classic Cyan did not use the shared black palette: %+v", cfg)
+	}
+	selectTheme("catppuccin-mocha")
+	cfg = config.Load()
+	if cfg.Theme != "catppuccin-mocha" || cfg.AccentColor != "#cba6f7" {
+		t.Fatalf("Mocha did not supply the inherited accent: %+v", cfg)
+	}
+	cfg.AccentColor = "#3388ff"
+	cfg.ClaudeColors = map[string]string{"bashMessageBackgroundColor": "#181020"}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	selectTheme("rose-pine-dawn")
+	cfg = config.Load()
+	if cfg.Theme != "rose-pine-dawn" || m.cfg.Theme != cfg.Theme ||
+		cfg.AccentColor != "#3388ff" || cfg.ClaudeColors["bashMessageBackgroundColor"] != "#181020" {
+		t.Fatalf("switching themes lost a personal color: %+v", cfg)
+	}
+}
+
+func TestReaderScrollAndMessageNavigation(t *testing.T) {
+	m := New(config.Default())
+	m.w, m.h = 24, 9
+	item := fakeResult().Items[0]
+	m.reader = messageReader{request: &item, loading: true}
+	code := "Results:\n\n```go\n    first()\n    second()\n    third()\n```\n\nAfter the code."
+	next, _ := m.Update(readerLoadedMsg{&item, []source.Turn{{User: true, Text: "Question"}, {Text: code}}, nil})
+	view := ansi.Strip(next.View())
+	if !strings.Contains(view, "message 2 / 2") || !strings.Contains(view, "     first()") {
+		t.Fatalf("last message should preserve code indentation:\n%s", view)
+	}
+	next, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnd})
+	if view := ansi.Strip(next.View()); !strings.Contains(view, "After the code.") {
+		t.Fatalf("end did not reach the end of the message:\n%s", view)
+	}
+	for _, line := range strings.Split(next.View(), "\n") {
+		if ansi.StringWidth(line) > m.w {
+			t.Fatalf("line exceeds reader width: %q", line)
+		}
+	}
+	next, _ = next.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	if view := ansi.Strip(next.View()); !strings.Contains(view, "Question") || !strings.Contains(view, "message 1 / 2") {
+		t.Fatalf("previous message missing:\n%s", view)
 	}
 }
 
@@ -324,7 +434,7 @@ func TestTabsNeverCut(t *testing.T) {
 		tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: 30})
 		tm, _ = tm.Update(loadedMsg(fakeResult()))
 		bar := strings.SplitN(ansi.Strip(tm.(Model).searchBar()), "\n", 2)[0]
-		bar = strings.TrimPrefix(bar, " / search") // "search" itself contains "arch"
+		bar = strings.TrimPrefix(bar, " / Search chats ") // "Search" itself contains "arch"
 		if strings.Contains(bar, "arch") && !strings.Contains(bar, "archived") ||
 			strings.Contains(bar, "│ s") && !strings.Contains(bar, "skills & md") {
 			t.Errorf("w=%d tab cut: %q", w, bar)
@@ -333,13 +443,13 @@ func TestTabsNeverCut(t *testing.T) {
 }
 
 func TestTokStyleByContext(t *testing.T) {
-	if tokStyle(tokCount{Ctx: 50_000}).Render("x") != sRule.Render("x") {
+	if defaultStyles.tokStyle(tokCount{Ctx: 50_000}).Render("x") != defaultStyles.sRule.Render("x") {
 		t.Error("a quarter full stays faint")
 	}
-	if tokStyle(tokCount{Ctx: 170_000}).Render("x") != sCtxFull.Render("x") {
+	if defaultStyles.tokStyle(tokCount{Ctx: 170_000}).Render("x") != defaultStyles.sCtxFull.Render("x") {
 		t.Error("85 % of 200k is near compact")
 	}
-	if tokStyle(tokCount{Ctx: 300_000}).Render("x") != sRule.Render("x") {
+	if defaultStyles.tokStyle(tokCount{Ctx: 300_000}).Render("x") != defaultStyles.sRule.Render("x") {
 		t.Error("300k is 30 % of a 1M window")
 	}
 }

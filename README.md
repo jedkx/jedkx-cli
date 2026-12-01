@@ -113,6 +113,8 @@ jedkx-cli uninstall           remove it (--dry-run, --purge, --yes)
 | `enter` | open beside the list (Windows Terminal / tmux); on a project: fold / unfold |
 | `o` `t` `n` | full screen, new tab, new chat in the same folder (new tab) |
 | `space` `s` | preview, change sort |
+| `i` | read messages with line breaks and code blocks. Use `←` / `→` to change messages, `↑` / `↓` to scroll and `c` to copy the current message |
+| `,` | settings, also under `m` → Settings |
 | `/` `ctrl+f` | search, search inside chats |
 | `←` `→` `z` `v` | fold / unfold, fold all, flat list |
 | `x` `ctrl+a` | select, select all |
@@ -130,13 +132,48 @@ jedkx-cli uninstall           remove it (--dry-run, --purge, --yes)
 
 `jedkx-cli setup` is optional. It sets:
 
-- **Claude Code:** a `jedkx` theme, the status line, spinner words and tips, and (Windows) a grey tab
-  per project so tabs of different projects are told apart; a tab turns dark red when its chat has
-  finished and waits for you
+- **Claude Code:** the black and red jedkx Classic theme by default, the status line, spinner words and tips,
+  and (Windows) a project tab color with a separate color when the chat is ready for you
   (in `~/.claude/settings.json`, other keys left as they are)
-- **Windows Terminal:** a `jedkx-cli` profile (PowerShell in the jedkx colours) and a grey tab theme.
+- **Windows Terminal:** a `jedkx-cli` profile using the matching palette and Consolas, plus a window theme
+  whose tabs, tab strip and supported window borders follow the selected palette.
   Your profiles and your default profile stay as they are; to open new terminals in the jedkx look,
   pick it yourself: Settings › Startup › Default profile → jedkx-cli. Type `jedkx-cli` there for the list.
+
+In **Settings**, enter an RGB hex color to change the app accent and the installed jedkx Claude
+Code theme. **Claude Code colors** overrides individual theme colors such as message text,
+prompt backgrounds, selection, and diffs. Hover and selection colors apply in Claude's fullscreen
+renderer. Press `r` on a color to use the inherited value. The Windows Terminal finished-tab
+color has its own setting. Claude supplies the title and status for new Claude tabs and panes by
+default. Choose **Fixed jedkx title** if you use the name from the session list to identify and
+focus the tab.
+
+**Settings › Theme** offers jedkx Classic by default, Classic Cyan, Classic Violet, Classic Amber,
+the charcoal-and-teal jedkx palette,
+[Catppuccin Mocha](https://github.com/catppuccin/windows-terminal),
+[Nord](https://www.nordtheme.com/docs/colors-and-palettes/), and
+[Rosé Pine Dawn](https://rosepinetheme.com/palette/). The palette applies immediately in the
+launcher and to new Claude tabs when the Claude and Windows Terminal integrations are installed.
+Individual color overrides carry across palettes.
+
+**Claude live chat view** in Settings loads the bundled `jedkx-chat` mod and fullscreen renderer
+into Claude sessions opened by jedkx-cli. Prompts and replies use Claude's native transcript
+layout. Expand a completed tool row for **IN**, **OUT**, and the full native output.
+Turn on **Claude reply frame** in Settings for a bordered reply surface. The default
+is the open transcript layout.
+The **···** menu below a reply shows copy controls and a local bookmark.
+Simple Markdown tables and Mermaid chains and bar charts render as selectable terminal text,
+with a **Copy source** action. Complex Markdown and Mermaid blocks use Claude's usual text view.
+**Settings > Claude Code colors** controls the blue prompt strip, the reply background and
+border, and the code and command background when the jedkx Claude theme is active.
+The prompt toolbar opens saved replies, Claude's Focus view or the checkpoint picker. **Diff**
+prepares `/diff` in the empty prompt, then Enter opens Claude's Git diff panel. Approval, diff
+review and rewind are handled by Claude. Press `Ctrl+O` to see the full
+transcript. Use a recent Claude Code version with mod support. The design was inspired by
+[Moonlight's mod-transcript](https://github.com/v-amorim/moonlight-claude-mods/blob/main/mod-transcript/README.md).
+
+When resuming a Claude chat, jedkx also checks Claude's active-session list for a session
+already open in another client. Older Claude versions continue to use jedkx's own tab markers.
 
 `jedkx-cli setup --undo` (and uninstall) puts the old values back. If you changed one of them yourself
 after setup, undo leaves your value alone.

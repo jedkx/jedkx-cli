@@ -264,7 +264,7 @@ func rawText(raw json.RawMessage) string {
 		if source.IsNoise(str) {
 			return ""
 		}
-		return strings.TrimSpace(str)
+		return strings.Trim(str, "\r\n")
 	}
 	var blocks []struct {
 		Type string `json:"type"`
@@ -276,7 +276,7 @@ func rawText(raw json.RawMessage) string {
 	var parts []string
 	for _, b := range blocks {
 		if t := source.Unpaste(b.Text); b.Type == "text" && !source.IsNoise(t) {
-			parts = append(parts, strings.TrimSpace(t))
+			parts = append(parts, strings.Trim(t, "\r\n"))
 		}
 	}
 	return strings.Join(parts, "\n\n")

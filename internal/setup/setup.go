@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"unicode/utf16"
 
@@ -28,18 +29,10 @@ import (
 	"github.com/jedkx/jedkx-cli/internal/paths"
 )
 
-// Palette — J-Portfolio (same values as internal/ui/theme.go).
-const (
-	void   = "#020202"
-	text   = "#f5f5f5"
-	muted  = "#9a9a9a"
-	dim    = "#5e5e5e"
-	faint  = "#2a2a2a"
-	accent = "#ff3333"
-)
-
 // ProfileName is the Windows Terminal profile jedkx-cli adds.
 const ProfileName = "jedkx-cli"
+
+const progressSetting = "terminalProgressBarEnabled"
 
 func claudeDir() string      { return filepath.Join(paths.Home(), ".claude") }
 func claudeSettings() string { return filepath.Join(claudeDir(), "settings.json") }
@@ -164,36 +157,85 @@ func UndoOnly(out io.Writer, p Parts) error {
 
 // ---------------------------------------------------------------- Claude Code
 
-// claudeTheme is J-Portfolio in Claude Code's tokens (code.claude.com/docs ›
-// terminal config › custom themes): white text on black, one red accent, greys
-// for everything quiet. Unknown tokens are ignored by Claude Code, so this list
-// can grow safely.
-var claudeTheme = map[string]any{
-	"name": "jedkx",
-	"base": "dark-daltonized", // blue/red diffs
-	"overrides": map[string]string{
-		// text and accent
-		"claude": accent, "claudeShimmer": "#ff7a7a",
-		"text": text, "inverseText": void,
-		"inactive": "#6b6b6b", "inactiveShimmer": muted,
-		"subtle": faint, "suggestion": text, "remember": "#bdbdbd",
-		"permission": accent, "permissionShimmer": "#ff7a7a",
-		// status
-		"success": "#00ff00", "error": accent, "warning": "#ffaa00", "warningShimmer": "#ffc94d", "merged": "#bdbdbd",
-		// input and modes
-		"promptBorder": faint, "promptBorderShimmer": dim,
-		"planMode": text, "autoAccept": accent, "bashBorder": dim, "ide": muted,
-		"fastMode": accent, "fastModeShimmer": "#ff7a7a",
-		// diffs keep Claude's own dark colours (they read best)
-		// transcript backgrounds
-		// your messages sit on a faint red-black, like the selected row in the list
-		"userMessageBackground": "#4a1414", "userMessageBackgroundHover": "#5c1a1a", // your messages stand out from the answers
-		"bashMessageBackgroundColor": "#0b0b0b", "memoryBackgroundColor": "#0b0b0b",
-		"selectionBg": "#3a0d0d", "composerSidebarBackground": "#0b0b0b",
-		// labels and meters
-		"briefLabelYou": text, "briefLabelClaude": accent,
-		"rate_limit_fill": accent, "rate_limit_empty": faint,
-	},
+// ClaudeThemeColors returns the token overrides for the installed Claude theme.
+func ClaudeThemeColors(cfg config.Config) map[string]string {
+	p := cfg.Palette()
+	color := cfg.AccentColor
+	if !config.ValidColor(color) {
+		color = p.Accent
+	}
+	highlight := 255
+	border := p.Dim
+	if p.Light {
+		highlight = 0
+		border = p.Border
+	}
+	shimmer := mixAccent(color, highlight, 68)
+	selection := p.Selection
+	if color != p.Accent {
+		selection = mixAccent(color, 255-highlight, 35)
+	}
+	if p.ID == "jedkx" {
+		border = "#858b96"
+		if color == p.Accent {
+			shimmer = "#9af4dd"
+		}
+	}
+	overrides := map[string]string{
+		"claude": color, "claudeShimmer": shimmer,
+		"text": p.Text, "inverseText": p.Background,
+		"inactive": p.Muted, "inactiveShimmer": p.Text,
+		"subtle": p.Muted, "suggestion": p.Text, "remember": p.Muted,
+		"permission": color, "permissionShimmer": shimmer,
+		"success": p.Success, "error": p.Error, "warning": p.Warning,
+		"warningShimmer": mixAccent(p.Warning, highlight, 75), "merged": p.Muted,
+		"promptBorder": border, "promptBorderShimmer": p.Muted,
+		"planMode": p.Text, "autoAccept": color, "bashBorder": p.Border, "ide": p.Muted,
+		"fastMode": color, "fastModeShimmer": shimmer,
+		"userMessageBackground": p.Prompt, "userMessageBackgroundHover": p.PromptHover,
+		"bashMessageBackgroundColor": p.Code, "memoryBackgroundColor": p.Reply,
+		"selectionBg": selection, "composerSidebarBackground": p.Code,
+		"briefLabelYou": p.Text, "briefLabelClaude": color,
+		"rate_limit_fill": color, "rate_limit_empty": p.Border,
+	}
+	if p.Classic {
+		overrides["inactive"], overrides["inactiveShimmer"] = p.Dim, "#9a9a9a"
+		overrides["ide"] = "#9a9a9a"
+		overrides["subtle"], overrides["promptBorder"], overrides["rate_limit_empty"] = "#2a2a2a", "#2a2a2a", "#2a2a2a"
+		overrides["promptBorderShimmer"], overrides["warningShimmer"] = p.Border, "#ffc94d"
+		if p.ID == "jedkx-classic" && color == p.Accent {
+			for _, key := range []string{"claudeShimmer", "permissionShimmer", "fastModeShimmer"} {
+				overrides[key] = "#cf3029"
+			}
+		}
+	}
+	for key, value := range cfg.ClaudeColors {
+		if config.ValidColor(value) {
+			overrides[key] = value
+		}
+	}
+	return overrides
+}
+
+func claudeThemeJSON(cfg config.Config) []byte {
+	base := "dark"
+	palette := cfg.Palette()
+	if palette.Light {
+		base = "light"
+	} else if palette.Classic {
+		base = "dark-daltonized"
+	}
+	theme := map[string]any{"name": "jedkx", "base": base, "overrides": ClaudeThemeColors(cfg)}
+	b, _ := json.MarshalIndent(theme, "", "  ")
+	return append(b, '\n')
+}
+
+func mixAccent(color string, target, percent int) string {
+	mix := func(channel string) int {
+		v, _ := strconv.ParseUint(channel, 16, 8)
+		return (int(v)*percent + target*(100-percent)) / 100
+	}
+	return fmt.Sprintf("#%02x%02x%02x", mix(color[1:3]), mix(color[3:5]), mix(color[5:7]))
 }
 
 // spinnerTips replace Claude's tips with jedkx-cli ones while it works.
@@ -222,9 +264,29 @@ func claudeKeys(exe string) map[string]any {
 		"spinnerVerbs":         map[string]any{"mode": "replace", "verbs": spinnerVerbs},
 		"companyAnnouncements": []string{"jedkx-cli · Nox is watching your sessions"},
 		"spinnerTipsOverride":  map[string]any{"label": "jedkx-cli", "tips": spinnerTips, "excludeDefault": true},
-		// no OSC 9;4 progress: Windows Terminal would colour the tab, over the grey jedkx tabs
-		"terminalProgressBarEnabled": false,
 	}
+}
+
+// restoreClaudeProgress releases the progress setting owned by older installs.
+// Restore the original preference only if our old value is still in place.
+func restoreClaudeProgress(obj *object, s *state) bool {
+	ours, owned := s.OurClaude[progressSetting]
+	if !owned {
+		return false
+	}
+	current, exists := obj.get(progressSetting)
+	changed := exists && sameJSON(current, ours)
+	if changed {
+		previous := s.PrevClaude[progressSetting]
+		if len(previous) == 0 || string(previous) == "null" {
+			obj.del(progressSetting)
+		} else {
+			obj.set(progressSetting, previous)
+		}
+	}
+	delete(s.PrevClaude, progressSetting)
+	delete(s.OurClaude, progressSetting)
+	return changed
 }
 
 // Claude dresses Claude Code in the jedkx look: theme, status line, spinner words
@@ -237,14 +299,14 @@ func Claude(exe string) error {
 	if err != nil {
 		return err
 	}
-	tb, _ := json.MarshalIndent(claudeTheme, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(themeFile()), 0o755); err != nil {
 		return err
 	}
-	if err := config.WriteAtomic(themeFile(), append(tb, '\n')); err != nil {
+	if err := config.WriteAtomic(themeFile(), claudeThemeJSON(config.Load())); err != nil {
 		return err
 	}
 	s := loadState()
+	restoreClaudeProgress(obj, &s)
 	if s.PrevClaude == nil {
 		s.PrevClaude = map[string]json.RawMessage{}
 	}
@@ -413,35 +475,77 @@ func RefreshTerminal() {
 	if changed && makeDefault(&s) == nil {
 		_ = saveState(s)
 	}
-	f := filepath.Join(FragmentDir(), "jedkx-cli.json")
-	if old, err := os.ReadFile(f); err == nil && string(old) == string(fragment()) {
-		return
+	_ = RefreshTerminalProfile()
+}
+
+// RefreshTerminalProfile applies the palette to the installed profile and window theme.
+func RefreshTerminalProfile() error {
+	if runtime.GOOS != "windows" || !loadState().Terminal || !ProfileReady() {
+		return nil
 	}
-	_ = config.WriteAtomic(f, fragment())
+	f := filepath.Join(FragmentDir(), "jedkx-cli.json")
+	data := fragment()
+	var profileErr error
+	if old, err := os.ReadFile(f); err != nil || !bytes.Equal(old, data) {
+		profileErr = config.WriteAtomic(f, data)
+	}
+	return errors.Join(profileErr, refreshTerminalChrome(config.Load()))
+}
+
+func refreshTerminalChrome(cfg config.Config) error {
+	var errs []error
+	for _, file := range wtSettingsFiles() {
+		obj, err := readObject(file)
+		if err == nil {
+			theme, _ := obj.get("theme")
+			var modes map[string]string
+			_ = json.Unmarshal(theme, &modes)
+			if !sameJSON(theme, json.RawMessage(`"jedkx"`)) && modes["light"] != "jedkx" && modes["dark"] != "jedkx" {
+				continue
+			}
+			var changed bool
+			changed, err = upsertTheme(obj, cfg)
+			if err == nil && changed {
+				err = writeObject(file, obj)
+			}
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // fragment is the WT settings fragment: the jedkx scheme and the jedkx-cli profile.
 func fragment() []byte {
+	cfg := config.Load()
+	p := cfg.Palette()
+	scheme := map[string]string{
+		"name": "jedkx", "background": p.Background, "foreground": p.Text,
+		"cursorColor": cfg.AccentColor, "selectionBackground": p.Selection,
+	}
+	if p.ID == "jedkx" {
+		scheme["foreground"] = "#dfe3ea"
+	}
+	font := "Consolas"
+	if p.Classic {
+		font = "Cascadia Mono"
+	}
+	for i, key := range []string{
+		"black", "red", "green", "yellow", "blue", "purple", "cyan", "white",
+		"brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightPurple", "brightCyan", "brightWhite",
+	} {
+		scheme[key] = p.ANSI[i]
+	}
 	frag := map[string]any{
-		"schemes": []map[string]string{{
-			"name": "jedkx", "background": void, "foreground": text,
-			"cursorColor": accent, "selectionBackground": "#3a0d0d",
-			"black": void, "brightBlack": dim,
-			"red": accent, "brightRed": "#ff6b6b",
-			"green": "#2ecc71", "brightGreen": "#5fe39a",
-			"yellow": "#ffaa00", "brightYellow": "#ffc94d",
-			"blue": muted, "brightBlue": "#c8c8c8",
-			"purple": "#bdbdbd", "brightPurple": "#e0e0e0",
-			"cyan": "#bdbdbd", "brightCyan": "#e0e0e0",
-			"white": "#d6d6d6", "brightWhite": text,
-		}},
+		"schemes": []map[string]string{scheme},
 		"profiles": []map[string]any{{
 			// a normal shell in the jedkx colours; type jedkx-cli to open the list
 			"name":              ProfileName,
 			"commandline":       shell(),
 			"startingDirectory": "%USERPROFILE%",
 			"colorScheme":       "jedkx",
-			"font":              map[string]any{"face": "Cascadia Mono", "size": 11},
+			"font":              map[string]any{"face": font, "size": 11},
 			"padding":           "14, 10",
 			"cursorShape":       "bar",
 			"scrollbarState":    "hidden",
@@ -531,23 +635,37 @@ func wtSettingsFiles() []string {
 	return out
 }
 
-// wtTheme is the window chrome (tab row, tabs) in the portfolio's black.
-var wtTheme = map[string]any{
-	"name":   "jedkx",
-	"window": map[string]any{"applicationTheme": "dark", "useMica": false},
-	// tabs in shades of grey: the active one lightest, like a selected line
-	"tab": map[string]any{
-		"background": "#262626FF", "unfocusedBackground": "#141414FF", "showCloseButton": "hover",
-	},
-	"tabRow": map[string]any{"background": "#0A0A0AFF", "unfocusedBackground": "#0A0A0AFF"},
+func wtTheme(cfg config.Config) map[string]any {
+	p := cfg.Palette()
+	mode := "dark"
+	if p.Light {
+		mode = "light"
+	}
+	window := map[string]any{"applicationTheme": mode, "useMica": false}
+	tab := map[string]any{"background": p.Code, "unfocusedBackground": p.Reply, "showCloseButton": "hover"}
+	theme := map[string]any{"name": "jedkx", "window": window, "tab": tab}
+	accent := cfg.AccentColor
+	if !config.ValidColor(accent) {
+		accent = p.Accent
+	}
+	window["frame"], window["unfocusedFrame"] = accent, p.Border
+	tabRow := map[string]any{"background": p.Reply, "unfocusedBackground": p.Background}
+	if p.ID == "jedkx-classic" {
+		// Keep Classic's active tab distinct on the dark red strip.
+		if accent == p.Accent {
+			window["frame"] = mixAccent(accent, 0, 77)
+		}
+		tab["background"], tab["unfocusedBackground"] = "#450b0b", "#200707"
+		tabRow["background"] = "#160606"
+	} else if p.Classic {
+		tab["background"], tab["unfocusedBackground"] = mixAccent(accent, 0, 23), mixAccent(accent, 0, 11)
+		tabRow["background"] = mixAccent(accent, 0, 7)
+	}
+	theme["tabRow"] = tabRow
+	return theme
 }
 
-// wtKeys are the Windows Terminal settings jedkx-cli sets: the window chrome
-// (grey/black tabs; WT themes are window-wide) and the jedkx-cli profile as the
-// one a new window opens with. Your other profiles keep their own colours — the
-// jedkx colours live in the jedkx-cli profile. Undo gives the old default back.
-// An older setup also set profiles.defaults.colorScheme; applying again gives
-// it back.
+// wtKeys lists the window-wide setting owned by setup.
 func wtKeys() map[string]any {
 	// only the window chrome: your profiles and your default profile stay yours
 	// (TerminalHint tells you how to make jedkx-cli the default yourself)
@@ -607,7 +725,7 @@ func makeDefault(s *state) error {
 			}
 			s.OurWT[k] = ours
 		}
-		if err := upsertTheme(obj); err != nil {
+		if _, err := upsertTheme(obj, config.Load()); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", f, err))
 		}
 		if err := writeObject(f, obj); err != nil {
@@ -617,28 +735,41 @@ func makeDefault(s *state) error {
 	return errors.Join(errs...)
 }
 
-// upsertTheme puts the jedkx entry into the "themes" list (replacing an older one).
-func upsertTheme(obj *object) error {
+// upsertTheme updates the named entry in place and reports whether it changed.
+func upsertTheme(obj *object, cfg config.Config) (bool, error) {
 	var list []json.RawMessage
 	if cur, ok := obj.get("themes"); ok {
 		if err := json.Unmarshal(cur, &list); err != nil {
-			return errors.New("themes is not a list")
+			return false, errors.New("themes is not a list")
 		}
 	}
-	list = withoutTheme(list)
-	ours, _ := json.Marshal(wtTheme)
+	ours, _ := json.Marshal(wtTheme(cfg))
+	for i, entry := range list {
+		if !isJedkxTheme(entry) {
+			continue
+		}
+		if sameJSON(entry, ours) {
+			return false, nil
+		}
+		list[i] = ours
+		b, _ := json.Marshal(list)
+		obj.set("themes", b)
+		return true, nil
+	}
 	b, _ := json.Marshal(append(list, ours))
 	obj.set("themes", b)
-	return nil
+	return true, nil
+}
+
+func isJedkxTheme(entry json.RawMessage) bool {
+	var named struct{ Name string }
+	return json.Unmarshal(entry, &named) == nil && named.Name == "jedkx"
 }
 
 func withoutTheme(list []json.RawMessage) []json.RawMessage {
 	out := list[:0:0]
 	for _, t := range list {
-		var named struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal(t, &named) == nil && named.Name == "jedkx" {
+		if isJedkxTheme(t) {
 			continue
 		}
 		out = append(out, t)
@@ -719,6 +850,16 @@ func RefreshClaude() {
 	if !s.Claude {
 		return
 	}
+	if _, owned := s.OurClaude[progressSetting]; owned {
+		exe := paths.InstalledExe()
+		if self, err := os.Executable(); err == nil && exe != "" && sameFile(self, exe) {
+			if obj, err := readObject(claudeSettings()); err == nil {
+				if changed := restoreClaudeProgress(obj, &s); !changed || writeObject(claudeSettings(), obj) == nil {
+					_ = saveState(s)
+				}
+			}
+		}
+	}
 	if !strings.Contains(string(s.OurClaude["hooks"]), "_tabcolor done") && runtime.GOOS == "windows" {
 		// set up by a version without (all of) the tab colour hooks: add them once
 		// only the installed copy itself: a dev build (go run) or an older copy
@@ -728,12 +869,31 @@ func RefreshClaude() {
 			_ = Claude(exe)
 		}
 	}
-	tb, _ := json.MarshalIndent(claudeTheme, "", "  ")
-	tb = append(tb, '\n')
-	if old, err := os.ReadFile(themeFile()); err != nil || string(old) == string(tb) {
-		return // missing: undone or removed by hand — leave it
+	_ = refreshClaudeTheme()
+}
+
+// RefreshClaudeTheme updates the installed jedkx theme after a palette change.
+func RefreshClaudeTheme() error {
+	if !loadState().Claude {
+		return nil
 	}
-	_ = config.WriteAtomic(themeFile(), tb)
+	return refreshClaudeTheme()
+}
+
+func refreshClaudeTheme() error {
+	cfg := config.Load()
+	old, err := os.ReadFile(themeFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tb := claudeThemeJSON(cfg)
+	if bytes.Equal(old, tb) {
+		return nil
+	}
+	return config.WriteAtomic(themeFile(), tb)
 }
 
 func sameFile(a, b string) bool {

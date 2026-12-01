@@ -148,30 +148,30 @@ func toggleShare(on bool) tea.Cmd {
 // shareLine is the one line above the list: what is shared, and the key.
 func (m Model) shareLine(w int) string {
 	if m.shareItems == nil {
-		return ansi.Truncate(sDim.Render("  share  needs both Claude Code and Codex"), w-1, "…")
+		return ansi.Truncate(m.styles.sDim.Render("  share  needs both Claude Code and Codex"), w-1, "…")
 	}
-	line := "  " + sBold.Render("share") + " "
+	line := "  " + m.styles.sBold.Render("share") + " "
 	for _, it := range m.shareItems {
-		dot := sDim.Render("○ ")
+		dot := m.styles.sDim.Render("○ ")
 		if it.On {
-			dot = sNeon.Render("● ")
+			dot = m.styles.sNeon.Render("● ")
 		}
-		line += " " + dot + sMuted.Render(it.Part)
+		line += " " + dot + m.styles.sMuted.Render(it.Part)
 	}
 	switch {
 	case m.shareAsk && shareOn(m.shareItems):
-		line += "   " + sAccent.Render("stop sharing? each tool keeps a copy  y/n")
+		line += "   " + m.accent().Render("stop sharing? each tool keeps a copy  y/n")
 	case m.shareAsk:
-		line += "   " + sAccent.Render("share skills, AGENTS.md and chats between both apps? y/n")
+		line += "   " + m.accent().Render("share skills, AGENTS.md and chats between both apps? y/n")
 	case m.shareBusy:
-		line += "   " + sDim.Render("working…")
+		line += "   " + m.styles.sDim.Render("working…")
 	case shareOn(m.shareItems):
-		line += "   " + sDim.Render("S stop sharing")
+		line += "   " + m.styles.sDim.Render("S stop sharing")
 	default:
-		line += "   " + sDim.Render("S share")
+		line += "   " + m.styles.sDim.Render("S share")
 		for _, it := range m.shareItems {
 			if !it.On && w >= 100 {
-				line += sDim.Render(" · " + it.Note)
+				line += m.styles.sDim.Render(" · " + it.Note)
 				break
 			}
 		}
@@ -183,21 +183,21 @@ func (m Model) libView() string {
 	var b strings.Builder
 	w := m.w
 	shown := m.libShown()
-	left := " " + sBold.Render("LIBRARY") + sDim.Render(fmt.Sprintf("  %d", len(shown)))
+	left := " " + m.styles.sBold.Render("LIBRARY") + m.styles.sDim.Render(fmt.Sprintf("  %d", len(shown)))
 	if w >= 110 {
-		left += sDim.Render(" · skills, agents, commands, CLAUDE.md / AGENTS.md")
+		left += m.styles.sDim.Render(" · skills, agents, commands, CLAUDE.md / AGENTS.md")
 	}
 	right := m.tabsFit(w - ansi.StringWidth(left) - 2)
 	gap := max(1, w-ansi.StringWidth(left)-ansi.StringWidth(right))
 	title := ansi.Truncate(left+strings.Repeat(" ", gap)+right, w, "")
-	b.WriteString(ansi.Truncate(title, w-1, "…") + "\n" + sRule.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(ansi.Truncate(title, w-1, "…") + "\n" + m.styles.sRule.Render(strings.Repeat("─", w)) + "\n")
 	b.WriteString(m.shareLine(w) + "\n")
 	rows := m.libRows()
 	for r := 0; r < rows; r++ {
 		i := m.libOffset + r
 		if i >= len(shown) {
 			if i == 0 && r == 0 {
-				b.WriteString(ansi.Truncate("  "+sDim.Render("nothing here yet"), w-1, "…") + "\n")
+				b.WriteString(ansi.Truncate("  "+m.styles.sDim.Render("nothing here yet"), w-1, "…") + "\n")
 				continue
 			}
 			b.WriteString("\n")
@@ -206,32 +206,32 @@ func (m Model) libView() string {
 		e := shown[i]
 		bar := "  "
 		nm := padRight(ansi.Truncate(e.Name, 21, "…"), 22) // aligned columns: kind · name · where · what
-		name := sTitle.Render(nm)
+		name := m.styles.sTitle.Render(nm)
 		if i == m.libCursor {
-			bar, name = sSelBar.Render("▌ "), sBold.Render(nm)
+			bar, name = m.accent().Bold(true).Render("▌ "), m.styles.sBold.Render(nm)
 		}
-		kind := sNeon.Render(padRight(e.Kind, 13))
+		kind := m.styles.sNeon.Render(padRight(e.Kind, 13))
 		if e.Kind == "instructions" {
-			kind = sAccent.Render(padRight("instructions", 13))
+			kind = m.accent().Render(padRight("instructions", 13))
 		}
-		scope := sDim.Render(padRight(ansi.Truncate(e.Tool+" · "+e.Scope, 23, "…"), 24))
+		scope := m.styles.sDim.Render(padRight(ansi.Truncate(e.Tool+" · "+e.Scope, 23, "…"), 24))
 		line := bar + kind + name + scope
 		if w >= 90 && e.Desc != "" {
-			line += sMuted.Render(e.Desc)
+			line += m.styles.sMuted.Render(e.Desc)
 		}
 		b.WriteString(ansi.Truncate(line, w-1, "…") + "\n")
 	}
 	// detail: description and path of the selected file
-	b.WriteString(sRule.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(m.styles.sRule.Render(strings.Repeat("─", w)) + "\n")
 	if m.libCursor < len(shown) {
 		e := shown[m.libCursor]
-		b.WriteString(ansi.Truncate("  "+sDim.Render("› ")+sMuted.Render(e.Desc), w-1, "…") + "\n")
-		b.WriteString(ansi.Truncate("  "+sDim.Render(e.Path), w-1, "…") + "\n")
+		b.WriteString(ansi.Truncate("  "+m.styles.sDim.Render("› ")+m.styles.sMuted.Render(e.Desc), w-1, "…") + "\n")
+		b.WriteString(ansi.Truncate("  "+m.styles.sDim.Render(e.Path), w-1, "…") + "\n")
 	} else {
 		b.WriteString("\n\n")
 	}
-	l1 := keys("enter", "open file", "f", "folder", "c", "copy path", "S", "share")
-	l2 := keys("tab", "next tab", "esc", "back to chats", "ctrl+r", "rescan", "?", "help")
+	l1 := m.keys("enter", "open file", "f", "folder", "c", "copy path", "S", "share")
+	l2 := m.keys("tab", "next tab", "esc", "back to chats", "ctrl+r", "rescan", "?", "help")
 	b.WriteString("\n" + ansi.Truncate(" "+l1, w-1, "…") + "\n" + ansi.Truncate(" "+l2, w-1, "…"))
 	return b.String()
 }

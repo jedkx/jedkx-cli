@@ -4,7 +4,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"github.com/jedkx/jedkx-cli/internal/account"
 	"os"
 	"slices"
 	"strings"
@@ -15,9 +14,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/jedkx/jedkx-cli/internal/account"
 	"github.com/jedkx/jedkx-cli/internal/app"
 	"github.com/jedkx/jedkx-cli/internal/catalog"
 	"github.com/jedkx/jedkx-cli/internal/config"
+	"github.com/jedkx/jedkx-cli/internal/launch"
 	"github.com/jedkx/jedkx-cli/internal/library"
 	"github.com/jedkx/jedkx-cli/internal/meta"
 	"github.com/jedkx/jedkx-cli/internal/plugins"
@@ -93,6 +94,7 @@ var sortModes = []string{"recent", "name", "project", "size"}
 // Model is the Bubble Tea model.
 type Model struct {
 	cfg      config.Config
+	styles   paletteStyles
 	store    *meta.Store
 	accounts map[string]string // tool → signed-in e-mail, read once on start
 	lastScan time.Time         // the last rescan on focus
@@ -122,68 +124,70 @@ type Model struct {
 
 	// Nox says what happened, in the line under the header: fresh for a few
 	// seconds, then faded; errors stay red until a key. `!` shows the history.
-	status      string
-	statusBad   bool
-	statusFaded bool
-	statusAt    time.Time
-	statusSeq   int // bumps on every new message; its timer fades only that one
-	events      []event
-	showLog     bool
-	rescanSays  int // 0 quiet, 1 = say only when new chats came, 2 = always (ctrl+r)
-	moodPending bool
-	lastKey     time.Time         // last key: Nox searches / dozes after a quiet spell
-	lastCue     time.Time         // last search / sleep; at most one every cueCooldown
-	asleep      bool              // eyes shut until a key
-	clip        *gesture          // a reaction to play (surprised), started by withMood
-	deleting    bool              // waiting for y/n on delete
-	deleteKey   string            // the session the y/n is about
-	deleteKeys  []string          // or, with chats selected, all of them
-	marked      map[string]bool   // x / X: chats selected for a bulk action
-	labels      map[string]string // group key (full folder path) → name shown
-	previewOn   bool              // space: last messages of the selected chat
-	preview     []source.Turn
-	previewKey  string
-	sortBy      int  // index into sortModes
-	lib         bool // L: the library (skills, CLAUDE.md, agents…)
-	libItems    []library.Entry
-	plug        bool // the plugins & mcp tab
-	plugItems   []plugins.Entry
-	plugLoaded  bool
-	plugCursor  int
-	plugOffset  int
-	plugBusy    string // a change Claude Code is still making
-	plugAsk     bool   // "remove …? y/n"
-	menu        bool   // m: the "more" menu
-	menuCursor  int
-	libCursor   int
-	shareItems  []share.Item // skills / md / chats shared between the tools (nil: not possible here)
-	shareAsk    bool         // "share …? y/n"
-	shareBusy   bool
-	libOffset   int
-	tokens      map[string]tokCount // chat key → tokens used (counted in the background)
-	score       map[int]int         // item index → how well it matches the search
-	ranked      bool                // the search has words: best matches first
-	deepAuto    bool                // the inside-chat search started by itself (nothing matched)
-	deepQ       string              // query the inside-chat search ran for
-	deep        map[string]int      // chats whose text matches deepQ → how well
-	notice      string              // a newer version: the UPDATE line in the header
-	updState    int                 // updAvailable … updFailed
-	updErr      error
-	revealed    int // characters of the info block shown so far (text-reveal)
+	status         string
+	statusBad      bool
+	statusFaded    bool
+	statusAt       time.Time
+	statusSeq      int // bumps on every new message; its timer fades only that one
+	events         []event
+	showLog        bool
+	rescanSays     int // 0 quiet, 1 = say only when new chats came, 2 = always (ctrl+r)
+	moodPending    bool
+	lastKey        time.Time         // last key: Nox searches / dozes after a quiet spell
+	lastCue        time.Time         // last search / sleep; at most one every cueCooldown
+	asleep         bool              // eyes shut until a key
+	clip           *gesture          // a reaction to play (surprised), started by withMood
+	deleting       bool              // waiting for y/n on delete
+	deleteKey      string            // the session the y/n is about
+	deleteKeys     []string          // or, with chats selected, all of them
+	marked         map[string]bool   // x / X: chats selected for a bulk action
+	labels         map[string]string // group key (full folder path) → name shown
+	previewOn      bool              // space: last messages of the selected chat
+	preview        []source.Turn
+	previewKey     string
+	settings       settingsScreen
+	reader         messageReader
+	checkingClaude bool
+	sortBy         int  // index into sortModes
+	lib            bool // L: the library (skills, CLAUDE.md, agents…)
+	libItems       []library.Entry
+	plug           bool // the plugins & mcp tab
+	plugItems      []plugins.Entry
+	plugLoaded     bool
+	plugCursor     int
+	plugOffset     int
+	plugBusy       string // a change Claude Code is still making
+	plugAsk        bool   // "remove …? y/n"
+	menu           bool   // m: the "more" menu
+	menuCursor     int
+	libCursor      int
+	shareItems     []share.Item // skills / md / chats shared between the tools (nil: not possible here)
+	shareAsk       bool         // "share …? y/n"
+	shareBusy      bool
+	libOffset      int
+	tokens         map[string]tokCount // chat key → tokens used (counted in the background)
+	score          map[int]int         // item index → how well it matches the search
+	ranked         bool                // the search has words: best matches first
+	deepAuto       bool                // the inside-chat search started by itself (nothing matched)
+	deepQ          string              // query the inside-chat search ran for
+	deep           map[string]int      // chats whose text matches deepQ → how well
+	notice         string              // a newer version: the UPDATE line in the header
+	updState       int                 // updAvailable … updFailed
+	updErr         error
+	revealed       int // characters of the info block shown so far (text-reveal)
 }
 
 // New builds the model; nothing is scanned until Init.
 func New(cfg config.Config) Model {
+	styles := stylesFor(cfg.Palette())
 	si := textinput.New()
 	si.Prompt = ""
 	si.Placeholder = "search title, prompt, project, branch, Jira key…"
-	si.PlaceholderStyle = sDim
-	si.TextStyle = sText
-	si.Cursor.Style = sAccent
+	si.PlaceholderStyle = styles.sDim
+	si.TextStyle = styles.sText
 	ri := textinput.New()
 	ri.Prompt = ""
-	ri.TextStyle = sText
-	ri.Cursor.Style = sAccent
+	ri.TextStyle = styles.sText
 	ri.CharLimit = 120
 	// terminal-caret (jedkx animations): cursor-blink 1s step-end → 0.5s on / 0.5s off
 	si.Cursor.BlinkSpeed, ri.Cursor.BlinkSpeed = caretHalfPeriod, caretHalfPeriod
@@ -191,8 +195,9 @@ func New(cfg config.Config) Model {
 		cfg.Animation = false
 	}
 	now := time.Now()
-	m := Model{cfg: cfg, store: meta.Load(meta.File()), search: si, rename: ri, loading: true, notice: update.Notice(), lastKey: now, lastCue: now,
+	m := Model{cfg: cfg, styles: styles, store: meta.Load(meta.File()), search: si, rename: ri, loading: true, notice: update.Notice(), lastKey: now, lastCue: now,
 		accounts: map[string]string{"claude": account.Claude(), "codex": account.Codex()}}
+	m.search.Cursor.Style, m.rename.Cursor.Style = m.accent(), m.accent()
 	if !cfg.Animation {
 		m.revealed = revealDone
 	}
@@ -307,7 +312,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return next, cmd
 	}
 	cmds := []tea.Cmd{cmd}
-	if mm.previewOn {
+	if mm.previewOn && !mm.settings.open && mm.reader.request == nil {
 		cmds = append(cmds, mm.syncPreview())
 	}
 	// a status message stays a few seconds, then the footer shows the keys again
@@ -432,6 +437,13 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.say("opened beside the list", false)
 		m.react(moodHappy)
 		return m, nil
+	case claudeResumeChecked:
+		m.checkingClaude = false
+		if _, open := launch.IsOpen(msg.key); msg.alreadyUp || open {
+			m.say("Claude already has this chat open · use that session", true)
+			return m, nil
+		}
+		return m.run(msg.cmd, msg.title, msg.at, msg.key)
 	case focusMsg:
 		if msg.ok {
 			m.say("switched to the tab \""+msg.title+"\"", false)
@@ -552,6 +564,20 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.preview = msg.turns
 		}
 		return m, nil
+	case readerLoadedMsg:
+		if m.reader.request == msg.request {
+			m.reader.loading, m.reader.turns, m.reader.err = false, msg.turns, msg.err
+			m.reader.turn = max(0, len(msg.turns)-1)
+		}
+		return m, nil
+	case readerCopiedMsg:
+		if m.reader.request == msg.request {
+			m.reader.message = "Message copied"
+			if msg.err != nil {
+				m.reader.message = "Copy failed: " + msg.err.Error()
+			}
+		}
+		return m, nil
 
 	case libMsg:
 		m.libItems = msg
@@ -607,12 +633,16 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.asleep, m.lastCue = false, m.lastKey
 			woke = tea.Batch(m.play(wake), ambientTick(wake.length()))
 		}
-		if !m.searching && !m.renaming && msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
+		if !m.searching && !m.renaming && !m.settings.editing && msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
 			msg.Runes = []rune{unicode.ToLower(msg.Runes[0])} // shortcuts ignore caps lock / shift
 		}
 		var next tea.Model
 		var cmd tea.Cmd
 		switch {
+		case m.settings.open:
+			next, cmd = m.updateSettings(msg)
+		case m.reader.request != nil:
+			next, cmd = m.updateReader(msg)
 		case m.menu:
 			next, cmd = m.updateMenu(msg)
 		case m.plug && !m.help:
@@ -633,6 +663,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return withMood(nm, cmd)
 		}
 		return next, cmd
+	}
+	if m.settings.open && m.settings.editing {
+		var cmd tea.Cmd
+		m.settings.input, cmd = m.settings.input.Update(msg)
+		return m, cmd
 	}
 	return m, nil
 }

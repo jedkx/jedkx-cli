@@ -11,37 +11,34 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jedkx/jedkx-cli/internal/config"
 	"github.com/jedkx/jedkx-cli/internal/meta"
 	"github.com/jedkx/jedkx-cli/internal/source/claude"
 )
 
 // Tab colour per project: Claude Code runs `jedkx-cli _tabcolor` when a chat
-// starts (a SessionStart hook that setup adds). It picks one of a few greys from
-// the project's name and paints the Windows Terminal tab with it, so tabs of
-// different projects are told apart at a glance and still look jedkx-grey.
+// starts (a SessionStart hook that setup adds). It picks a shade of the active
+// palette from the project's name and paints the Windows Terminal tab with it.
 
 // TabColorCommand is the hidden subcommand the hook runs.
 const TabColorCommand = "_tabcolor"
 
-// tabGreys are the tab colours, close greys with a hint of warmth; OSC 4 writes
-// them into palette slots 200+ (rarely used) and DECAC gives the tab that slot.
-var tabGreys = []string{"2b/2b/2b", "36/34/34", "41/3d/3d", "4b/48/48", "30/30/33"}
-
+// OSC 4 writes into palette slots 200+ and DECAC gives the tab its slot.
 const tabSlot = 200
 
 // doneColour marks a tab whose chat has finished and waits for you (the Stop
-// hook); your next message (UserPromptSubmit) gives the project grey back.
-const (
-	doneColour = "5a/1e/1e"
-	doneSlot   = 206
-)
+// hook); your next message (UserPromptSubmit) gives the project shade back.
+const doneSlot = 206
 
-func doneSequence() string {
-	return fmt.Sprintf("\x1b]4;%d;rgb:%s\x1b\\\x1b[2;15;%d,|", doneSlot, doneColour, doneSlot)
+func doneSequence(color string) string {
+	if !config.ValidColor(color) {
+		color = config.DefaultDoneColor
+	}
+	return tabColorSequence(doneSlot, color)
 }
 
 // tabSequence is what goes to the terminal for this project folder.
-func tabSequence(dir string) string {
+func tabSequence(dir string, cfg config.Config) string {
 	root := dir
 	for d := dir; d != "" && d != filepath.Dir(d); d = filepath.Dir(d) {
 		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
@@ -51,9 +48,25 @@ func tabSequence(dir string) string {
 	}
 	h := fnv.New32a()
 	h.Write([]byte(strings.ToLower(filepath.Base(root))))
-	i := int(h.Sum32() % uint32(len(tabGreys)))
-	n := tabSlot + i
-	return fmt.Sprintf("\x1b]4;%d;rgb:%s\x1b\\\x1b[2;15;%d,|", n, tabGreys[i], n)
+	weights := [...]int{8, 14, 20, 26, 32}
+	i := int(h.Sum32() % uint32(len(weights)))
+	palette := cfg.Palette()
+	accent := cfg.AccentColor
+	if !config.ValidColor(accent) {
+		accent = palette.Accent
+	}
+	blend := func(offset int) int {
+		base, _ := strconv.ParseUint(palette.Code[offset:offset+2], 16, 8)
+		tint, _ := strconv.ParseUint(accent[offset:offset+2], 16, 8)
+		weight := weights[i]
+		return (int(base)*(100-weight) + int(tint)*weight) / 100
+	}
+	color := fmt.Sprintf("#%02x%02x%02x", blend(1), blend(3), blend(5))
+	return tabColorSequence(tabSlot+i, color)
+}
+
+func tabColorSequence(slot int, color string) string {
+	return fmt.Sprintf("\x1b]4;%d;rgb:%s/%s/%s\x1b\\\x1b[2;15;%d,|", slot, color[1:3], color[3:5], color[5:7], slot)
 }
 
 // RunTabColor is the hook's body; it never fails (a hook must not break a chat).
@@ -61,20 +74,19 @@ func tabSequence(dir string) string {
 func RunTabColor(args []string) int {
 	title := tabTitle()
 	if len(args) > 0 && args[0] == "done" {
-		writeToClaudeConsole(title + doneSequence())
+		writeToClaudeConsole(title + doneSequence(config.Load().DoneColor))
 		return 0
 	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return 0
 	}
-	writeToClaudeConsole(title + tabSequence(dir))
+	writeToClaudeConsole(title + tabSequence(dir, config.Load()))
 	return 0
 }
 
-// tabTitle is the OSC 0 sequence that names a tab jedkx-cli opened after its
-// chat ("" elsewhere: Claude names its own tabs there). The name is the one
-// the list shows: yours (r) first, then Claude's title, then the first prompt.
+// tabTitle updates the marker for the chat in this pane or tab. In fixed-title
+// mode it also sets the title to the name used by the list.
 func tabTitle() string {
 	if os.Getenv(TabKeyEnv) == "" {
 		return ""
@@ -94,7 +106,8 @@ func tabTitle() string {
 		return ""
 	}
 	name := ""
-	if in.SessionID != "" {
+	fixed := os.Getenv(fixedTabTitleEnv) == "1"
+	if fixed && in.SessionID != "" {
 		name = meta.Load(meta.File()).Get("claude:" + in.SessionID).Name
 	}
 	if name == "" && in.TranscriptPath != "" {
@@ -119,7 +132,7 @@ func tabTitle() string {
 		pid, _ := strconv.Atoi(os.Getenv(tabPIDEnv))
 		claim("claude:"+in.SessionID, pid, shown, os.Getenv(tabWhereEnv))
 	}
-	if name == "" {
+	if name == "" || !fixed {
 		return ""
 	}
 	return "\x1b]0;" + name + "\x07"

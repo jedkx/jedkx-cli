@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"encoding/base64"
 	"errors"
 	"os/exec"
 	"runtime"
@@ -12,8 +13,10 @@ func Copy(text string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		// Set-Clipboard keeps non-ASCII paths intact (clip.exe would not)
-		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", "$input | Set-Clipboard")
+		// Send ASCII through the pipe and decode once to keep Unicode and line breaks.
+		text = base64.StdEncoding.EncodeToString([]byte(text))
+		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command",
+			"$encoded = [Console]::In.ReadToEnd(); $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)); Set-Clipboard -Value $text -ErrorAction Stop")
 	case "darwin":
 		cmd = exec.Command("pbcopy")
 	default:

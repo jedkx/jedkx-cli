@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jedkx/jedkx-cli/internal/config"
 )
 
 // Chats opened beside the list or in a tab run through `jedkx-cli _pane <owner
@@ -73,14 +75,15 @@ func RunPane(args []string) int {
 	cmd := exec.Command(args[5], args[6:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if isClaude(args[5]) {
-		// the tab shows the chat's name: Claude's own titles are off, the tab hook
-		// (_tabcolor) writes the name on every message, so a renamed chat shows too
 		k := key
 		if k == "" {
 			k = noKey
 		}
-		cmd.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", TabKeyEnv+"="+k,
+		cmd.Env = append(os.Environ(), TabKeyEnv+"="+k,
 			tabPIDEnv+"="+strconv.Itoa(os.Getpid()), tabWhereEnv+"="+where, tabTitleEnv+"="+title)
+		if config.Load().FixedClaudeTitle {
+			cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", fixedTabTitleEnv+"=1")
+		}
 	}
 	if err := cmd.Start(); err != nil {
 		os.Stderr.WriteString(err.Error() + "\n")
@@ -127,9 +130,10 @@ const TabKeyEnv = "JEDKX_TAB_KEY"
 // the wrapper's pid, "tab" or "pane", and the title it opened with: the hook
 // marks the chat that really runs there (a new chat gets its id only then)
 const (
-	tabPIDEnv   = "JEDKX_TAB_PID"
-	tabWhereEnv = "JEDKX_TAB_WHERE"
-	tabTitleEnv = "JEDKX_TAB_TITLE"
+	tabPIDEnv        = "JEDKX_TAB_PID"
+	tabWhereEnv      = "JEDKX_TAB_WHERE"
+	tabTitleEnv      = "JEDKX_TAB_TITLE"
+	fixedTabTitleEnv = "JEDKX_FIXED_TAB_TITLE"
 )
 
 func isClaude(bin string) bool {

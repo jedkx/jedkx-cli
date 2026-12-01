@@ -68,6 +68,7 @@ func (m Model) menuItems() []menuItem {
 		view = "group by project"
 	}
 	return []menuItem{
+		{",", "settings", press(","), ""},
 		{"p", pin, press("p"), "this chat"},
 		{"r", "rename", press("r"), ""},
 		{"a", archive, press("a"), ""},
@@ -77,6 +78,7 @@ func (m Model) menuItems() []menuItem {
 		{"u", "continue in Codex / Claude", press("u"), ""},
 		{"ctrl+k", "compact (/compact)", press("ctrl+k"), ""},
 		{"e", "export as Markdown", press("e"), ""},
+		{"i", "read and copy messages", press("i"), ""},
 		{"y", "copy the resume command", press("y"), ""},
 		{"f", "open the folder", press("f"), ""},
 		{".", "open the folder in VS Code", press("ctrl+o"), ""},
@@ -132,8 +134,8 @@ func (m Model) menuLines(w, h int) []string {
 	if it, ok := m.selected(); ok {
 		sub = it.Label()
 	}
-	head := []string{fit(" " + sBold.Render("MORE") + sDim.Render("  "+sub)), sRule.Render(strings.Repeat("─", w))}
-	foot := []string{sRule.Render(strings.Repeat("─", w)), fit(" " + keys("key", "do it (works without m too)", "esc", "close"))}
+	head := []string{fit(" " + m.styles.sBold.Render("MORE") + m.styles.sDim.Render("  "+sub)), m.styles.sRule.Render(strings.Repeat("─", w))}
+	foot := []string{m.styles.sRule.Render(strings.Repeat("─", w)), fit(" " + m.keys("key", "do it (works without m too)", "esc", "close"))}
 	items := m.menuItems()
 	base := len(head) + len(foot) + len(items)
 	headings := h >= base+3 // a heading per group
@@ -144,13 +146,13 @@ func (m Model) menuLines(w, h int) []string {
 			if i > 0 && gaps {
 				body = append(body, "")
 			}
-			body = append(body, fit("  "+sDim.Render(strings.ToUpper(it.section))))
+			body = append(body, fit("  "+m.styles.sDim.Render(strings.ToUpper(it.section))))
 		}
-		bar, label := "  ", sTitle.Render(it.label)
+		bar, label := "  ", m.styles.sTitle.Render(it.label)
 		if i == m.menuCursor {
-			bar, label = sSelBar.Render("▌ "), sBold.Render(it.label)
+			bar, label = m.accent().Bold(true).Render("▌ "), m.styles.sBold.Render(it.label)
 		}
-		body = append(body, fit(bar+sAccent.Render(padRight(it.key, 7))+" "+label))
+		body = append(body, fit(bar+m.accent().Render(padRight(it.key, 7))+" "+label))
 	}
 	// keep the cursor line in view when the panel is short
 	room := max(1, h-len(head)-len(foot))
@@ -193,7 +195,7 @@ func (m Model) withMenu(screen string) string {
 			break
 		}
 		base := padRight(ansi.Truncate(lines[r], left, ""), left)
-		lines[r] = base + sRule.Render("│") + " " + p
+		lines[r] = base + m.styles.sRule.Render("│") + " " + p
 	}
 	return strings.Join(lines, "\n")
 }
