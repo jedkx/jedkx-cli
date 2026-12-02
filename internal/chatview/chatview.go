@@ -23,6 +23,7 @@ var header embed.FS
 // (see header/hooks/session-data.ts for the same shape, used by tsc and tests).
 type sessionData struct {
 	Motion    bool   `json:"motion"`
+	Animation string `json:"animation"`
 	NoxColor  string `json:"noxColor"`
 	Accent    string `json:"accent"`
 	Highlight string `json:"highlight"`
@@ -38,7 +39,7 @@ type sessionData struct {
 func PrepareHeader(cmd *exec.Cmd, cfg config.Config) error {
 	p := cfg.Palette()
 	data, err := json.Marshal(sessionData{
-		Motion: cfg.Animation, NoxColor: p.NoxColor(),
+		Motion: cfg.Animation, Animation: cfg.WorkingAnimation(), NoxColor: p.NoxColor(),
 		Accent: p.Accent, Highlight: p.ChartAccent, Success: p.Success,
 		Warning: p.Warning, Error: p.Error, Dim: p.Dim, Text: p.Text,
 	})

@@ -3,6 +3,7 @@
 // it is not embedded, so this copy never ships.
 export default {
   motion: true,
+  animation: "shimmer",
   noxColor: "#e8e8eb",
   accent: "#e64336",
   highlight: "#8abaff",

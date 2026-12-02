@@ -1,5 +1,5 @@
 import { expect, test } from "claude-code/testing";
-import { LABEL, shimmer } from "../hooks/deck";
+import { KINDS, LABEL, SPEC, draw, kindOf } from "../hooks/deck";
 
 const above = (isWorking: boolean) => ({
   plugin: "jedkx-deck",
@@ -21,7 +21,7 @@ test("the band says working while a turn runs", async ($) => {
 test("the light sweeps left to right and rests past the end", () => {
   const lit = (frame: number) => {
     let x = 0;
-    for (const r of shimmer(LABEL, frame)) {
+    for (const r of draw("shimmer", frame)) {
       if (r.tone === "light") return x;
       x += Array.from(r.text).length;
     }
@@ -29,9 +29,17 @@ test("the light sweeps left to right and rests past the end", () => {
   };
   expect(lit(1)).toBe(0);
   expect(lit(4)).toBe(3);
-  expect(lit(4)).toBeGreaterThan(lit(2));
   expect(lit(LABEL.length + 4)).toBe(-1);
-  expect(shimmer(LABEL, 3).map((r) => r.text).join("")).toBe(LABEL);
+  expect(draw("shimmer", 3).map((r) => r.text).join("")).toBe(LABEL);
+});
+
+test("every animation fills its width and moves", () => {
+  for (const kind of KINDS) {
+    const text = (f: number) => draw(kind, f).map((r) => r.text).join("");
+    expect(Array.from(text(5)).length).toBe(SPEC[kind].cells);
+    if (kind !== "shimmer") expect(text(5)).not.toBe(text(9));
+  }
+  expect(kindOf("nope")).toBe("shimmer");
 });
 
 test("no band while idle", async ($) => {

@@ -30,8 +30,8 @@ type Config struct {
 	DoneColor        string            `json:"done_color"`
 	FixedClaudeTitle bool              `json:"fixed_claude_title"`
 	ClaudeColors     map[string]string `json:"claude_colors,omitempty"`
-	ClaudeDeck       bool              `json:"claude_deck,omitempty"` // jedkx mod inside Claude: Nox welcome + wave band (opt-in)
-	Mouse            bool              `json:"mouse"`                 // clicks in the list; off gives the terminal its own text selection back
+	ClaudeAnimation  string            `json:"claude_animation,omitempty"` // the "working" animation inside Claude and the launcher (Animations); off = none
+	Mouse            bool              `json:"mouse"`                      // clicks in the list; off gives the terminal its own text selection back
 }
 
 // Hidden returns the tools the user chose not to list.
@@ -117,7 +117,6 @@ var keys = map[string]func(*Config) *bool{
 	"update.auto":  func(c *Config) *bool { return &c.AutoUpdate },
 	"animation":    func(c *Config) *bool { return &c.Animation },
 	"claude":       func(c *Config) *bool { return &c.ShowClaude },
-	"claude.deck":  func(c *Config) *bool { return &c.ClaudeDeck },
 	"codex":        func(c *Config) *bool { return &c.ShowCodex },
 	"mouse":        func(c *Config) *bool { return &c.Mouse },
 }
@@ -134,20 +133,58 @@ func Removed(key string) (string, bool) {
 	return note, ok
 }
 
+// Animations are the "Claude working" animations, the first the default:
+// a light sweeping across "working…", Codex's nine rolling bars, a thin
+// braille wave, an equalizer, or none.
+var Animations = []string{"shimmer", "pulse", "wave", "equalizer", "off"}
+
+// WorkingAnimation is the chosen animation, the default where none or an
+// unknown one is set.
+func (c Config) WorkingAnimation() string {
+	for _, a := range Animations {
+		if c.ClaudeAnimation == a {
+			return a
+		}
+	}
+	return Animations[0]
+}
+
+const animationKey = "claude.animation"
+
 // Keys lists settable keys.
 func Keys() []string {
-	out := make([]string, 0, len(keys))
+	out := make([]string, 0, len(keys)+2)
 	for k := range keys {
 		out = append(out, k)
 	}
+	out = append(out, animationKey, "claude.deck")
 	sort.Strings(out)
 	return out
+}
+
+// Value is a key's value as the config command prints it: on / off, or the
+// animation's name.
+func Value(c Config, key string) (string, error) {
+	if key == animationKey {
+		return c.WorkingAnimation(), nil
+	}
+	v, err := Get(c, key)
+	if v {
+		return "on", err
+	}
+	return "off", err
 }
 
 // Get returns a key's value.
 func Get(c Config, key string) (bool, error) {
 	if _, gone := removed[key]; gone {
 		return false, nil
+	}
+	switch key {
+	case "claude.deck": // the older switch: on while any animation is
+		return c.WorkingAnimation() != "off", nil
+	case animationKey:
+		return c.WorkingAnimation() != "off", nil
 	}
 	f, ok := keys[key]
 	if !ok {
@@ -159,6 +196,28 @@ func Get(c Config, key string) (bool, error) {
 // Set parses on/off/true/false and stores it.
 func Set(c *Config, key, value string) error {
 	if _, gone := removed[key]; gone {
+		return nil
+	}
+	switch key {
+	case animationKey:
+		for _, a := range Animations {
+			if strings.EqualFold(value, a) {
+				c.ClaudeAnimation = a
+				return nil
+			}
+		}
+		return fmt.Errorf("value must be one of %s, got %q", strings.Join(Animations, ", "), value)
+	case "claude.deck":
+		switch strings.ToLower(value) {
+		case "on", "true", "1", "yes":
+			if c.WorkingAnimation() == "off" {
+				c.ClaudeAnimation = ""
+			}
+		case "off", "false", "0", "no":
+			c.ClaudeAnimation = "off"
+		default:
+			return fmt.Errorf("value must be on or off, got %q", value)
+		}
 		return nil
 	}
 	f, ok := keys[key]

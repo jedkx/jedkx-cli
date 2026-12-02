@@ -459,8 +459,8 @@ func doConfig(cfg config.Config, args []string) error {
 	switch len(args) {
 	case 0:
 		for _, k := range config.Keys() {
-			v, _ := config.Get(cfg, k)
-			fmt.Printf("%-14s %s\n", k, onOff(v))
+			v, _ := config.Value(cfg, k)
+			fmt.Printf("%-17s %s\n", k, v)
 		}
 		fmt.Println(ui.Dim("file: " + config.File()))
 		return nil
@@ -469,9 +469,9 @@ func doConfig(cfg config.Config, args []string) error {
 			fmt.Println(ui.Dim(note))
 			return nil
 		}
-		v, err := config.Get(cfg, args[0])
+		v, err := config.Value(cfg, args[0])
 		if err == nil {
-			fmt.Println(onOff(v))
+			fmt.Println(v)
 		}
 		return err
 	default:
@@ -484,13 +484,6 @@ func doConfig(cfg config.Config, args []string) error {
 		}
 		return config.Save(cfg)
 	}
-}
-
-func onOff(v bool) string {
-	if v {
-		return "on"
-	}
-	return "off"
 }
 
 func doUninstall(args []string) error {

@@ -25,9 +25,13 @@ var settingLabels = [...]string{
 	"Claude tab title and status",
 	"Claude Code colors",
 	"Theme",
+	"Claude working animation",
 }
 
-const themeSetting = 4
+const (
+	themeSetting     = 4
+	animationSetting = 5
+)
 
 var claudeColorSettings = [...]struct{ token, label string }{
 	{"claude", "Claude accent"},
@@ -93,7 +97,7 @@ func (m Model) updateSettings(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if !s.claudeColors {
 			switch s.cursor {
-			case 2:
+			case 2, animationSetting:
 				return m.saveSetting(""), nil
 			case 3:
 				s.claudeColors, s.cursor, s.message = true, 0, ""
@@ -155,6 +159,13 @@ func (m Model) saveSetting(color string) Model {
 			cfg.DoneColor = color
 		case 2:
 			cfg.FixedClaudeTitle = !m.cfg.FixedClaudeTitle
+		case animationSetting: // the next one in the list
+			for i, a := range config.Animations {
+				if a == cfg.WorkingAnimation() {
+					cfg.ClaudeAnimation = config.Animations[(i+1)%len(config.Animations)]
+					break
+				}
+			}
 		}
 	}
 	if err := config.Save(cfg); err != nil {
@@ -162,6 +173,7 @@ func (m Model) saveSetting(color string) Model {
 		return m
 	}
 	m.cfg.AccentColor, m.cfg.DoneColor, m.cfg.FixedClaudeTitle = cfg.AccentColor, cfg.DoneColor, cfg.FixedClaudeTitle
+	m.cfg.ClaudeAnimation = cfg.ClaudeAnimation
 	m.cfg.ClaudeColors = cfg.ClaudeColors
 	m.search.Cursor.Style, m.rename.Cursor.Style = m.accent(), m.accent()
 	m.settings.editing = false
@@ -175,7 +187,7 @@ func (m Model) saveSetting(color string) Model {
 			m.settings.message = "Saved · theme refresh failed: " + err.Error()
 		}
 	}
-	if !s.claudeColors && s.cursor == 2 {
+	if !s.claudeColors && (s.cursor == 2 || s.cursor == animationSetting) {
 		m.settings.message = "Saved · applies to new Claude tabs and panes"
 	}
 	return m
@@ -197,7 +209,15 @@ func (m Model) settingValues() []string {
 	if m.cfg.FixedClaudeTitle {
 		title = "Fixed jedkx title"
 	}
-	return []string{m.cfg.AccentColor, m.cfg.DoneColor, title, "›", m.cfg.Palette().Name}
+	return []string{m.cfg.AccentColor, m.cfg.DoneColor, title, "›", m.cfg.Palette().Name, animationNames[m.cfg.WorkingAnimation()]}
+}
+
+var animationNames = map[string]string{
+	"shimmer":   "Shimmer · a light across \"working…\"",
+	"pulse":     "Pulse · rolling bars",
+	"wave":      "Wave · thin line",
+	"equalizer": "Equalizer · bouncing bars",
+	"off":       "Off",
 }
 
 func (m Model) settingsView() string {

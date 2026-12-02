@@ -1,7 +1,7 @@
 {
   "name": "jedkx-deck",
   "version": "0.2.0",
-  "description": "A glimmering \"working…\" above the Claude Code prompt while it works.",
+  "description": "A small animation above the Claude Code prompt while it works, chosen in jedkx-cli settings.",
   "author": {"name": "jedkx-cli contributors"},
   "license": "MIT"
 }

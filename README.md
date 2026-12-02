@@ -154,9 +154,12 @@ launcher and to new Claude tabs when the Claude and Windows Terminal integration
 Individual color overrides carry across palettes.
 
 Claude opens in its native interface. jedkx manages session navigation and live status from its own screen.
-`jedkx-cli config claude.deck on` opts in to the jedkx deck for Claude chats opened after that
-(off by default): while a turn runs, "working…" glimmers above the prompt, a light sweeping across it left to right;
-it rests when the window loses focus, under reduced motion, or with `animation` off.
+While a Claude chat opened from jedkx works, a small animation sits above Claude's prompt
+and beside "Claude working" in the list: **Shimmer** (a light sweeping across "working…",
+the default), **Pulse** (rolling bars), **Wave** (a thin line), **Equalizer** (bouncing bars)
+or **Off**. Pick it in Settings (`,` → Claude working animation) or with
+`jedkx-cli config claude.animation <name>`. It applies to chats opened after the change and
+rests when the window loses focus, under reduced motion, or with `animation` off.
 
 The jedkx session list shows a **Live sessions** summary. Click **Working**, **Waiting**
 or **Ready** to filter the list, and click again or press Escape to clear the filter.

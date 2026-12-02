@@ -179,24 +179,64 @@ func (m *Model) stepLivePulse() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// workingLine is "Claude working" with a light sweeping across it left to
-// right while a Claude chat works, the way Claude's own "Thinking…" glimmers
-// (the jedkx mod draws the same above Claude's prompt). One step per live pulse.
 const workingLabel = "Claude working"
 
-// workingLight is where the light is at step frame: off the left edge, along
-// the label, then resting past the end for a few steps.
+// workingLight is where the shimmer's light is at step frame: off the left
+// edge, along the label, then resting past the end for a few steps.
 func workingLight(frame int) int {
 	const rest = 8
 	return frame%(len([]rune(workingLabel))+rest) - 1
 }
 
+// workingLine shows the animation chosen in settings beside "Claude working"
+// while a Claude chat works: the same ones the jedkx mod draws above Claude's
+// prompt (internal/chatview/header/hooks/deck.ts). One step per live pulse.
 func (m Model) workingLine() string {
 	if !m.hasBusyChat() {
 		return ""
 	}
+	label := m.styles.sDim.Render(workingLabel)
+	f := m.liveFrame
+	switch m.cfg.WorkingAnimation() {
+	case "off":
+		return ""
+	case "pulse":
+		var b strings.Builder
+		for x := 0; x < 9; x++ {
+			b.WriteString(shade(math.Max(0, math.Sin(float64(x*2-f*2)*math.Pi/12))))
+		}
+		return m.accent().Render(b.String()) + " " + label
+	case "wave":
+		left := [4]rune{0x01, 0x02, 0x04, 0x40}
+		right := [4]rune{0x08, 0x10, 0x20, 0x80}
+		dot := func(column int) int {
+			return int(math.Round((1 - math.Sin(float64(column-f*2)/16*2*math.Pi)) / 2 * 3))
+		}
+		light := float64(f%20) - 4
+		var b strings.Builder
+		for x := 0; x < 12; x++ {
+			cell := string(0x2800 + left[dot(2*x)] | right[dot(2*x+1)])
+			switch d := math.Abs(float64(x) - light); {
+			case d < 1.5:
+				b.WriteString(m.styles.sBold.Render(cell))
+			case d < 4:
+				b.WriteString(m.accent().Render(cell))
+			default:
+				b.WriteString(m.accent().Faint(true).Render(cell))
+			}
+		}
+		return b.String() + " " + label
+	case "equalizer":
+		var b strings.Builder
+		for x := 0; x < 9; x++ {
+			fx, xx := float64(f), float64(x)
+			h := 0.5 + 0.3*math.Sin(fx*(0.55+0.17*xx)+xx*1.7) + 0.2*math.Sin(fx*(0.9+0.11*xx)+xx)
+			b.WriteString(shade(h))
+		}
+		return m.accent().Render(b.String()) + " " + label
+	}
 	chars := []rune(workingLabel)
-	head := workingLight(m.liveFrame)
+	head := workingLight(f)
 	var b strings.Builder
 	for x, ch := range chars {
 		switch d := math.Abs(float64(x - head)); {
@@ -209,6 +249,13 @@ func (m Model) workingLine() string {
 		}
 	}
 	return b.String()
+}
+
+// shade is a bar of height h (0..1).
+func shade(h float64) string {
+	levels := []rune("▁▂▃▄▅▆▇█")
+	i := int(math.Round(h * float64(len(levels)-1)))
+	return string(levels[max(0, min(len(levels)-1, i))])
 }
 
 // liveTrace was the strip's moving line; the wave now sits in the header.

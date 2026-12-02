@@ -60,10 +60,10 @@ func Ready(cmd *exec.Cmd) error {
 	return nil
 }
 
-// PrepareInteractive adds the jedkx header mod to a local Claude chat, only when
-// the user turned it on (claude.deck); otherwise Claude starts untouched.
+// PrepareInteractive adds the jedkx mod (the working animation) to a local
+// Claude chat, unless the animation is off; then Claude starts untouched.
 func PrepareInteractive(cmd *exec.Cmd, cfg config.Config) error {
-	if !cfg.ClaudeDeck || len(cmd.Args) == 0 || !isClaude(cmd.Args[0]) {
+	if cfg.WorkingAnimation() == "off" || len(cmd.Args) == 0 || !isClaude(cmd.Args[0]) {
 		return nil
 	}
 	if len(cmd.Args) > 1 && (cmd.Args[1] == "/login" || cmd.Args[1] == "attach") {
