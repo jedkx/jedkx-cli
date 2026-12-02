@@ -51,6 +51,7 @@ func TestSettingsColorPersists(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
 	m, _ := New(config.Default()).updateKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(",")})
 	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
 	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("#xyzzzz")})
@@ -83,6 +84,7 @@ func TestThemePickerPersistsPaletteAndOverrides(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("APPDATA", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
 	m := New(config.Default())
 	m.w, m.h = 90, 20
 	m = m.openSettings()

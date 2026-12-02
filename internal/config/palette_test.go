@@ -3,8 +3,10 @@ package config
 import "testing"
 
 func TestRemovedClaudePaletteFallsBackToClassic(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
 	for _, tt := range []struct {
 		theme, accent, want string
 	}{
