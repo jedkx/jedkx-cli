@@ -1,4 +1,5 @@
 import type { Elements } from "claude-code";
+import { inlineCodeParts } from "./code";
 
 type TerminalElements = Elements["terminal"];
 
@@ -32,10 +33,9 @@ function readTable(source: string, width: number) {
   return { rows, alignment, widths };
 }
 
-// Keep prose and ordinary code in Claude's own Markdown pipeline. The synthetic
-// fence is only passed to its renderer. Stored messages and copy use the original.
-export function richTables(text: string, width: number) {
-  if (width < 24 || text.length > 60000 || !text.includes("|")) return text;
+// Synthetic fences go only to the renderer. Stored messages and copy use the original.
+export function richMarkdown(text: string, width: number) {
+  if (text.length > 60000 || (!text.includes("|") && !text.includes("`"))) return text;
   const lines = text.split(/\r?\n/);
   const output: string[] = [];
   let changed = false;
@@ -48,7 +48,7 @@ export function richTables(text: string, width: number) {
       if (token && token[0] === fence[0] && token.length >= fence.length && !marker?.[2]?.trim()) fence = "";
     } else if (token) {
       fence = token;
-    } else if ((index === 0 || !lines[index - 1]?.trim()) && /^\|.*\|[ \t]*$/.test(line)) {
+    } else if (width >= 24 && (index === 0 || !lines[index - 1]?.trim()) && /^\|.*\|[ \t]*$/.test(line)) {
       let end = index + 1;
       while (end < lines.length && /^\|.*\|[ \t]*$/.test(lines[end] ?? "")) end++;
       const source = lines.slice(index, end).join("\n");
@@ -60,6 +60,19 @@ export function richTables(text: string, width: number) {
       }
       index = end - 1;
       continue;
+    } else if (line.trim() && (index === 0 || !lines[index - 1]?.trim())) {
+      let end = index + 1;
+      while (end < lines.length && lines[end]?.trim()) end++;
+      const paragraph = lines.slice(index, end);
+      const source = paragraph.join("\n");
+      if (source.includes("`") &&
+          paragraph.every((row) => !/^(?:\s|[#>]|[-+|](?:\s|$)|\d{1,9}[.)]\s|={2,}|-{2,})| {2,}$/.test(row)) &&
+          inlineCodeParts(source)) {
+        output.push("~~~jedkx-inline", source, "~~~");
+        changed = true;
+        index = end - 1;
+        continue;
+      }
     }
     output.push(line);
   }

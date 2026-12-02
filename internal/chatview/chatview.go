@@ -15,7 +15,7 @@ import (
 	"github.com/jedkx/jedkx-cli/internal/paths"
 )
 
-//go:embed plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json plugin/hooks/register.tsx plugin/hooks/rail.tsx plugin/hooks/rich.tsx plugin/renderer.json
+//go:embed plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json plugin/hooks/*.tsx plugin/renderer.json
 var plugin embed.FS
 
 type Options struct {

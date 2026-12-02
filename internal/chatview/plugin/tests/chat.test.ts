@@ -85,15 +85,30 @@ test("copies only the selected, finished code block", async ($, on) => {
     copied.push(event.text);
     return { value: { isCopied: true } };
   });
-  const source = "function demo() {\n  return 42;\n}";
+  const source = "public bool Check() {\n  return ReportDataSourceComparer.HasAnyQuery(42);\n}";
   const ui = await $.ui.mount({
     ...base,
     component: "CodeBlock",
-    props: { source, language: "javascript", isClosed: true },
+    props: { source, language: "csharp", isClosed: true },
   });
-  expect(await ui.find({ type: "Text", text: "javascript" })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: "csharp" })).toBeDefined();
+  const identifier = await ui.find({ type: "Text", text: /^ReportDataSourceComparer\.HasAnyQuery$/ });
+  expect(identifier?.props.color).toBe("permission");
   await ui.press({ key: "copy-block" });
   expect(copied).toEqual([source]);
+  await ui.unmount();
+});
+
+test("colors inline code without introducing a code block action", async ($) => {
+  const name = "ReportDataSourceComparer.HasAnyQuery";
+  const ui = await $.ui.mount({
+    ...base,
+    component: "CodeBlock",
+    props: { source: "Checked `" + name + "` successfully.", language: "jedkx-inline", isClosed: true },
+  });
+  const identifier = await ui.find({ type: "Text", text: /^ReportDataSourceComparer\.HasAnyQuery$/ });
+  expect(identifier?.props.color).toBe("permission");
+  expect(await ui.find({ key: "copy-block" })).toBeUndefined();
   await ui.unmount();
 });
 

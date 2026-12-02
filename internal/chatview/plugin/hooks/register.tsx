@@ -1,5 +1,6 @@
 import type { Elements, Register, RenderInput, RenderNode, UiPressArgument } from "claude-code";
-import { richBlock, richTables } from "./rich";
+import { richBlock, richMarkdown } from "./rich";
+import { inlineCodeParts, themedCode, themedInlineCode } from "./code";
 
 const inFullscreen = (event: RenderInput) =>
   event.surface === "terminal" && event.viewport?.isFullscreen === true;
@@ -240,7 +241,7 @@ export const register: Register = (on) => {
       <Box key="jedkx-document" flexDirection="column" borderStyle={replyFrame ? "round" : undefined}
            borderColor={replyFrame ? "bashBorder" : undefined}
            backgroundColor={replyFrame ? "memoryBackgroundColor" : undefined} paddingX={replyFrame ? 1 : undefined}>
-        {await next({ ...event, props: { ...event.props, text: richTables(text, visualWidth(event)) } })}
+        {await next({ ...event, props: { ...event.props, text: richMarkdown(text, visualWidth(event)) } })}
         <Box key="jedkx-reply-actions" flexDirection="row" flexWrap="wrap" justifyContent="flex-end"
              paddingRight={1} columnGap={2}>
             <Button key="message-actions" label={actionsOpen ? "Close" : "···"} plain dimColor
@@ -355,7 +356,11 @@ export const register: Register = (on) => {
       return next(event);
     }
     const elements = $.ui.resolve(event);
-    const { Box, Button, Code, Text } = elements;
+    const { Box, Button, Text } = elements;
+    if (language === "jedkx-inline") {
+      const parts = inlineCodeParts(source.trimEnd());
+      return parts ? themedInlineCode(elements, parts) : <elements.Markdown text={source} />;
+    }
     const visual = richBlock(elements, language, source, visualWidth(event), figureColors);
     if (language === "jedkx-table" && !visual) {
       return <elements.Markdown text={source} />;
@@ -384,7 +389,7 @@ export const register: Register = (on) => {
           <Text color="inactive">{language || "plain text"}</Text>
           {copy}
         </Box>
-        <Code source={source} language={language} startLine={1} />
+        {themedCode(elements, source, language)}
       </Box>
     );
   });

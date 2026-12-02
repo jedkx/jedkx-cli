@@ -22,7 +22,7 @@ func TestPrepareKeepsResumeAndUsesLocalPlugin(t *testing.T) {
 		cmd.Args[5] != "--settings" || filepath.Dir(cmd.Args[6]) != cmd.Args[4] {
 		t.Fatalf("bad command: %q", cmd.Args)
 	}
-	for _, name := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.tsx", "hooks/rail.tsx", "hooks/rich.tsx", "renderer.json"} {
+	for _, name := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/code.tsx", "hooks/register.tsx", "hooks/rail.tsx", "hooks/rich.tsx", "renderer.json"} {
 		got, err := os.ReadFile(filepath.Join(cmd.Args[4], filepath.FromSlash(name)))
 		want, _ := plugin.ReadFile("plugin/" + name)
 		if err != nil || !bytes.Equal(got, want) {
