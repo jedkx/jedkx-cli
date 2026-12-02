@@ -29,4 +29,4 @@ func stopTree(p *os.Process) {
 	time.AfterFunc(2*time.Second, func() { _ = p.Kill() })
 }
 
-func focusWT(string) bool { return false }
+func focusWT([]string) bool { return false }

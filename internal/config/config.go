@@ -22,7 +22,7 @@ const (
 type Config struct {
 	UpdateCheck      bool              `json:"update_check"` // on every start, in the background, GitHub Releases only
 	AutoUpdate       bool              `json:"auto_update"`  // apply updates without asking
-	Animation        bool              `json:"animation"`    // Nox animation in the TUI
+	Animation        bool              `json:"animation"`    // motion in the launcher
 	ShowClaude       bool              `json:"show_claude"`  // list Claude Code chats
 	ShowCodex        bool              `json:"show_codex"`   // list Codex chats
 	AccentColor      string            `json:"accent_color"`
@@ -30,8 +30,8 @@ type Config struct {
 	DoneColor        string            `json:"done_color"`
 	FixedClaudeTitle bool              `json:"fixed_claude_title"`
 	ClaudeColors     map[string]string `json:"claude_colors,omitempty"`
-	ClaudeChatView   bool              `json:"claude_chat_view,omitempty"`
-	ClaudeReplyFrame bool              `json:"claude_reply_frame,omitempty"`
+	ClaudeDeck       bool              `json:"claude_deck,omitempty"` // jedkx mod inside Claude: Nox welcome + wave band (opt-in)
+	Mouse            bool              `json:"mouse"`                 // clicks in the list; off gives the terminal its own text selection back
 }
 
 // Hidden returns the tools the user chose not to list.
@@ -49,7 +49,7 @@ func Hidden(c Config) []string {
 // Default is what a fresh install uses.
 func Default() Config {
 	return Config{
-		UpdateCheck: true, AutoUpdate: true, Animation: true, ShowClaude: true, ShowCodex: true,
+		UpdateCheck: true, AutoUpdate: true, Animation: true, ShowClaude: true, ShowCodex: true, Mouse: true,
 		AccentColor: DefaultAccentColor, DoneColor: DefaultDoneColor,
 	}
 }
@@ -71,6 +71,12 @@ func Load() Config {
 		previousDefault = "#d97757"
 	case "claude-light", "claude-light-ansi", "claude-light-daltonized":
 		previousDefault = "#9e4c34"
+	case "catppuccin-mocha": // only jedkx palettes are offered now
+		previousDefault = "#cba6f7"
+	case "nord":
+		previousDefault = "#88c0d0"
+	case "rose-pine-dawn":
+		previousDefault = "#61508c"
 	}
 	if previousDefault != "" {
 		c.Theme = classic.ID
@@ -107,13 +113,25 @@ func Save(c Config) error {
 
 // keys maps "update.check" style names to fields.
 var keys = map[string]func(*Config) *bool{
-	"update.check":       func(c *Config) *bool { return &c.UpdateCheck },
-	"update.auto":        func(c *Config) *bool { return &c.AutoUpdate },
-	"animation":          func(c *Config) *bool { return &c.Animation },
-	"claude":             func(c *Config) *bool { return &c.ShowClaude },
-	"claude.chat-view":   func(c *Config) *bool { return &c.ClaudeChatView },
-	"claude.reply-frame": func(c *Config) *bool { return &c.ClaudeReplyFrame },
-	"codex":              func(c *Config) *bool { return &c.ShowCodex },
+	"update.check": func(c *Config) *bool { return &c.UpdateCheck },
+	"update.auto":  func(c *Config) *bool { return &c.AutoUpdate },
+	"animation":    func(c *Config) *bool { return &c.Animation },
+	"claude":       func(c *Config) *bool { return &c.ShowClaude },
+	"claude.deck":  func(c *Config) *bool { return &c.ClaudeDeck },
+	"codex":        func(c *Config) *bool { return &c.ShowCodex },
+	"mouse":        func(c *Config) *bool { return &c.Mouse },
+}
+
+// removed keys are still accepted (and do nothing) so old scripts keep working.
+var removed = map[string]string{
+	"claude.chat-view":   "claude.chat-view was removed: Claude opens in its own interface",
+	"claude.reply-frame": "claude.reply-frame was removed with the live chat view",
+}
+
+// Removed returns a note when key is one that no longer does anything.
+func Removed(key string) (string, bool) {
+	note, ok := removed[key]
+	return note, ok
 }
 
 // Keys lists settable keys.
@@ -128,6 +146,9 @@ func Keys() []string {
 
 // Get returns a key's value.
 func Get(c Config, key string) (bool, error) {
+	if _, gone := removed[key]; gone {
+		return false, nil
+	}
 	f, ok := keys[key]
 	if !ok {
 		return false, fmt.Errorf("unknown key %q (keys: %s)", key, strings.Join(Keys(), ", "))
@@ -137,6 +158,9 @@ func Get(c Config, key string) (bool, error) {
 
 // Set parses on/off/true/false and stores it.
 func Set(c *Config, key, value string) error {
+	if _, gone := removed[key]; gone {
+		return nil
+	}
 	f, ok := keys[key]
 	if !ok {
 		return fmt.Errorf("unknown key %q (keys: %s)", key, strings.Join(Keys(), ", "))

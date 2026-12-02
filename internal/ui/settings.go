@@ -24,22 +24,17 @@ var settingLabels = [...]string{
 	"Claude finished tab color (Windows Terminal)",
 	"Claude tab title and status",
 	"Claude Code colors",
-	"Claude live chat view",
 	"Theme",
-	"Claude reply frame (live chat)",
 }
 
-const (
-	themeSetting      = 5
-	replyFrameSetting = 6
-)
+const themeSetting = 4
 
 var claudeColorSettings = [...]struct{ token, label string }{
 	{"claude", "Claude accent"},
 	{"text", "Message text"},
 	{"userMessageBackground", "Your message background"},
 	{"userMessageBackgroundHover", "Your message hover (fullscreen)"},
-	{"bashMessageBackgroundColor", "Code and command background"},
+	{"bashMessageBackgroundColor", "Command output background"},
 	{"memoryBackgroundColor", "Reply background"},
 	{"bashBorder", "Reply and command border"},
 	{"selectionBg", "Text selection (fullscreen)"},
@@ -98,7 +93,7 @@ func (m Model) updateSettings(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if !s.claudeColors {
 			switch s.cursor {
-			case 2, 4, replyFrameSetting:
+			case 2:
 				return m.saveSetting(""), nil
 			case 3:
 				s.claudeColors, s.cursor, s.message = true, 0, ""
@@ -134,14 +129,6 @@ func (m Model) updateSettings(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.cfg.FixedClaudeTitle {
 				return m.saveSetting(""), nil
 			}
-		case 4:
-			if m.cfg.ClaudeChatView {
-				return m.saveSetting(""), nil
-			}
-		case replyFrameSetting:
-			if m.cfg.ClaudeReplyFrame {
-				return m.saveSetting(""), nil
-			}
 		}
 	}
 	return m, nil
@@ -168,10 +155,6 @@ func (m Model) saveSetting(color string) Model {
 			cfg.DoneColor = color
 		case 2:
 			cfg.FixedClaudeTitle = !m.cfg.FixedClaudeTitle
-		case 4:
-			cfg.ClaudeChatView = !m.cfg.ClaudeChatView
-		case replyFrameSetting:
-			cfg.ClaudeReplyFrame = !m.cfg.ClaudeReplyFrame
 		}
 	}
 	if err := config.Save(cfg); err != nil {
@@ -180,8 +163,6 @@ func (m Model) saveSetting(color string) Model {
 	}
 	m.cfg.AccentColor, m.cfg.DoneColor, m.cfg.FixedClaudeTitle = cfg.AccentColor, cfg.DoneColor, cfg.FixedClaudeTitle
 	m.cfg.ClaudeColors = cfg.ClaudeColors
-	m.cfg.ClaudeChatView = cfg.ClaudeChatView
-	m.cfg.ClaudeReplyFrame = cfg.ClaudeReplyFrame
 	m.search.Cursor.Style, m.rename.Cursor.Style = m.accent(), m.accent()
 	m.settings.editing = false
 	m.settings.message = "Saved"
@@ -196,9 +177,6 @@ func (m Model) saveSetting(color string) Model {
 	}
 	if !s.claudeColors && s.cursor == 2 {
 		m.settings.message = "Saved · applies to new Claude tabs and panes"
-	}
-	if !s.claudeColors && (s.cursor == 4 || s.cursor == replyFrameSetting) {
-		m.settings.message = "Saved · applies when jedkx opens Claude Code again"
 	}
 	return m
 }
@@ -219,15 +197,7 @@ func (m Model) settingValues() []string {
 	if m.cfg.FixedClaudeTitle {
 		title = "Fixed jedkx title"
 	}
-	chatView := "Standard"
-	if m.cfg.ClaudeChatView {
-		chatView = "jedkx mod"
-	}
-	frame := "Off"
-	if m.cfg.ClaudeReplyFrame {
-		frame = "On"
-	}
-	return []string{m.cfg.AccentColor, m.cfg.DoneColor, title, "›", chatView, m.cfg.Palette().Name, frame}
+	return []string{m.cfg.AccentColor, m.cfg.DoneColor, title, "›", m.cfg.Palette().Name}
 }
 
 func (m Model) settingsView() string {
@@ -258,7 +228,11 @@ func (m Model) settingsView() string {
 		} else if config.ValidColor(value) {
 			value = lipgloss.NewStyle().Foreground(lipgloss.Color(value)).Render("●") + " " + value
 		}
-		lines = append(lines, prefix+m.styles.sBold.Render(value)+"  "+m.styles.sMuted.Render(labels[i]))
+		row := prefix + m.styles.sBold.Render(labels[i]) + "  " + m.styles.sMuted.Render(value)
+		if m.w >= 65 {
+			row = prefix + m.styles.sBold.Render(padRight(labels[i], 46)) + "  " + m.styles.sMuted.Render(value)
+		}
+		lines = append(lines, row)
 	}
 	if s.message != "" {
 		lines = append(lines, " "+m.styles.sMuted.Render(s.message))
@@ -282,7 +256,7 @@ func (m Model) updateThemePicker(k tea.KeyMsg) Model {
 	case "down", "j", "tab":
 		s.cursor = (s.cursor + 1) % len(palettes)
 	case "enter":
-		palette := palettes[s.cursor]
+		palette := palettes[min(s.cursor, len(palettes)-1)]
 		cfg := config.Load()
 		if cfg.AccentColor == cfg.Palette().Accent {
 			cfg.AccentColor = palette.Accent
@@ -307,7 +281,7 @@ func (m Model) updateThemePicker(k tea.KeyMsg) Model {
 func (m Model) themePickerView() string {
 	s := m.settings
 	palettes := config.Palettes()
-	lines := []string{" " + m.styles.sBold.Render("Theme")}
+	lines := []string{" " + m.styles.sBold.Render("Appearance") + "  " + m.styles.sDim.Render("Theme palettes")}
 	visible := max(1, m.h-2)
 	if s.message != "" {
 		visible = max(1, visible-1)
@@ -327,13 +301,45 @@ func (m Model) themePickerView() string {
 		if m.cfg.Palette().ID == p.ID {
 			name += " ✓"
 		}
-		lines = append(lines, prefix+style.Render(padRight(name, 28))+" "+swatch+"  "+m.styles.sMuted.Render(p.Description))
+		lines = append(lines, prefix+swatch+" "+style.Render(padRight(name, 24))+" "+m.styles.sMuted.Render(p.Description))
 	}
 	if s.message != "" {
 		lines = append(lines, " "+m.styles.sWarn.Render(s.message))
 	}
 	lines = append(lines, " "+m.keys("↑ ↓", "select", "enter", "apply", "esc", "back"))
 	return m.fitScreen(lines)
+}
+
+func (m Model) mouseSettings(event tea.MouseEvent) (tea.Model, tea.Cmd) {
+	switch event.Button {
+	case tea.MouseButtonWheelUp:
+		return m.updateSettings(tea.KeyMsg{Type: tea.KeyUp})
+	case tea.MouseButtonWheelDown:
+		return m.updateSettings(tea.KeyMsg{Type: tea.KeyDown})
+	}
+	if event.Action != tea.MouseActionPress || event.Button != tea.MouseButtonLeft || event.Y < 1 {
+		return m, nil
+	}
+	count := len(settingLabels)
+	visible := max(1, m.h-3)
+	start := max(0, m.settings.cursor-visible+1)
+	if m.settings.claudeColors {
+		count = len(claudeColorSettings)
+	}
+	if m.settings.themePicker {
+		count = len(config.Palettes())
+		visible = max(1, m.h-2)
+		if m.settings.message != "" {
+			visible = max(1, visible-1)
+		}
+		start = min(max(0, m.settings.cursor-visible+1), max(0, count-visible))
+	}
+	index := start + event.Y - 1
+	if event.Y <= visible && index < count {
+		m.settings.cursor = index
+		return m.updateSettings(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	return m, nil
 }
 
 func (m Model) fitScreen(lines []string) string {

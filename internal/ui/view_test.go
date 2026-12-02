@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/jedkx/jedkx-cli/internal/nox"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +48,33 @@ func TestViewFits(t *testing.T) {
 	}
 }
 
+func TestLiveSessionsKeepChatsVisibleWithoutTimers(t *testing.T) {
+	m := New(config.Default())
+	m.cfg.Animation = true
+	m.w, m.h = 82, 28
+	next, _ := m.Update(loadedMsg(fakeResult()))
+	m = next.(Model)
+	key := m.res.Items[0].Key()
+	m.updateLiveSnapshot(liveSnapshot{chats: map[string]liveChat{
+		key: {state: liveBusy, tool: "Bash"}, "claude:question": {state: liveWaiting, name: "Confirm changes"},
+	}})
+	out := ansi.Strip(m.View())
+	for _, want := range []string{"◉ Live", "Working 1", "Waiting 1", "Bash", "Confirm changes"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in the live view", want)
+		}
+	}
+	m.updateLiveSnapshot(liveSnapshot{chats: map[string]liveChat{key: {state: liveIdle}}})
+	for key := range m.liveFlash {
+		m.liveFlash[key] = time.Now().Add(-time.Second)
+	}
+	next, _ = m.Update(liveFlashEnd{})
+	m = next.(Model)
+	if len(m.liveFlash) != 0 || !strings.Contains(ansi.Strip(m.View()), "Ready 1") {
+		t.Fatal("a finished turn should display Ready and drop its highlight")
+	}
+}
+
 func TestSettingsColorPersists(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("APPDATA", dir)
@@ -77,6 +105,63 @@ func TestSettingsColorPersists(t *testing.T) {
 	m, _ = m.(Model).updateSettings(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
 	if len(config.Load().ClaudeColors) != 0 || config.Load().AccentColor != "#3388ff" {
 		t.Fatal("reset did not remove just the Claude override")
+	}
+}
+
+func TestMenuDrawerAnimatesAtWideWidths(t *testing.T) {
+	m := New(config.Default())
+	m.cfg.Animation = true
+	m.w, m.h = 100, 32
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	m = next.(Model)
+	first := m.drawerWidth(m.menuWidth())
+	if !m.menu || !m.menuMotion.active || first <= 0 || first >= m.menuWidth() {
+		t.Fatal("opening the menu did not start a partial drawer")
+	}
+	for m.menuMotion.active {
+		prior := m.drawerWidth(m.menuWidth())
+		next, _ = m.Update(drawerTick(m.menuMotion.rev))
+		m = next.(Model)
+		if m.drawerWidth(m.menuWidth()) < prior {
+			t.Fatal("the drawer shrank while opening")
+		}
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(Model)
+	if m.menu || !m.menuMotion.active {
+		t.Fatal("Escape did not start the closing transition")
+	}
+	for m.menuMotion.active {
+		next, _ = m.Update(drawerTick(m.menuMotion.rev))
+		m = next.(Model)
+	}
+	if strings.Contains(ansi.Strip(m.View()), "Actions") {
+		t.Fatal("closed drawer is still visible")
+	}
+	m.cfg.Animation = false
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
+	m = next.(Model)
+	if !m.menu || m.menuMotion.active || !strings.Contains(ansi.Strip(m.View()), "Actions") {
+		t.Fatal("reduced-motion drawer did not open immediately")
+	}
+}
+
+func TestDrawerTracksTheMouseOnlyAfterPressingDivider(t *testing.T) {
+	m := New(config.Default())
+	m.w, m.h, m.menu = 110, 30, true
+	y, _ := m.drawerRows(m.h)
+	x := m.w - m.menuWidth()
+	m.resizeDrawer(tea.MouseEvent{X: x + 3, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	m.resizeDrawer(tea.MouseEvent{X: 75, Y: y, Action: tea.MouseActionMotion})
+	if m.menuColumns != 0 {
+		t.Fatal("clicking inside the drawer started resizing")
+	}
+	m.resizeDrawer(tea.MouseEvent{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	m.resizeDrawer(tea.MouseEvent{X: 75, Y: y, Action: tea.MouseActionMotion})
+	m.resizeDrawer(tea.MouseEvent{X: 75, Y: y, Action: tea.MouseActionRelease})
+	m.resizeDrawer(tea.MouseEvent{X: 90, Y: y, Action: tea.MouseActionMotion})
+	if m.draggingMenu || m.menuWidth() != 35 {
+		t.Fatalf("expected drawer width 35 at release, got %d", m.menuWidth())
 	}
 }
 
@@ -114,19 +199,19 @@ func TestThemePickerPersistsPaletteAndOverrides(t *testing.T) {
 	if cfg.Theme != "classic-cyan" || cfg.AccentColor != "#56dfff" || cfg.Palette().Background != "#020202" {
 		t.Fatalf("Classic Cyan did not use the shared black palette: %+v", cfg)
 	}
-	selectTheme("catppuccin-mocha")
+	selectTheme("jedkx")
 	cfg = config.Load()
-	if cfg.Theme != "catppuccin-mocha" || cfg.AccentColor != "#cba6f7" {
-		t.Fatalf("Mocha did not supply the inherited accent: %+v", cfg)
+	if cfg.Theme != "jedkx" || cfg.AccentColor != "#55e6c1" {
+		t.Fatalf("jedkx did not supply the inherited accent: %+v", cfg)
 	}
 	cfg.AccentColor = "#3388ff"
 	cfg.ClaudeColors = map[string]string{"bashMessageBackgroundColor": "#181020"}
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
-	selectTheme("rose-pine-dawn")
+	selectTheme("classic-violet")
 	cfg = config.Load()
-	if cfg.Theme != "rose-pine-dawn" || m.cfg.Theme != cfg.Theme ||
+	if cfg.Theme != "classic-violet" || m.cfg.Theme != cfg.Theme ||
 		cfg.AccentColor != "#3388ff" || cfg.ClaudeColors["bashMessageBackgroundColor"] != "#181020" {
 		t.Fatalf("switching themes lost a personal color: %+v", cfg)
 	}
@@ -155,29 +240,6 @@ func TestReaderScrollAndMessageNavigation(t *testing.T) {
 	next, _ = next.Update(tea.KeyMsg{Type: tea.KeyLeft})
 	if view := ansi.Strip(next.View()); !strings.Contains(view, "Question") || !strings.Contains(view, "message 1 / 2") {
 		t.Fatalf("previous message missing:\n%s", view)
-	}
-}
-
-// text-reveal must end by itself (no ticker left running) and any key must skip it.
-func TestRevealStops(t *testing.T) {
-	var m tea.Model = New(config.Default())
-	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
-	m, _ = m.Update(loadedMsg(fakeResult()))
-	var cmd tea.Cmd = revealTick()
-	for i := 0; cmd != nil; i++ {
-		if i > 500 {
-			t.Fatal("reveal never stopped")
-		}
-		m, cmd = m.Update(revealMsg{})
-	}
-	if m.(Model).revealed != revealDone {
-		t.Fatal("reveal not marked done")
-	}
-
-	var s tea.Model = New(config.Default())
-	s, _ = s.Update(tea.KeyMsg{Type: tea.KeyDown})
-	if s.(Model).revealed != revealDone {
-		t.Fatal("a key press must skip the reveal")
 	}
 }
 
@@ -231,7 +293,7 @@ func TestNoxSchedule(t *testing.T) {
 	}
 	// the blink never shuts both eyes at once (residentBlink)
 	for _, s := range blink.steps {
-		if strings.Join(s.lines, "") == strings.Join(pose(eyeClosed, eyeClosed, mouthSmile), "") {
+		if strings.Join(s.lines, "") == strings.Join(nox.Pose(nox.EyeClosed, nox.EyeClosed, nox.MouthSmile), "") {
 			t.Fatal("blink closed both eyes together")
 		}
 	}
@@ -407,8 +469,8 @@ func TestStatusFades(t *testing.T) {
 	if mm := tm.(Model); !mm.statusFaded || mm.status == "" {
 		t.Fatal("the message must fade, not vanish")
 	}
-	if !strings.Contains(tm.(Model).View(), "╰▸") {
-		t.Fatal("Nox's line missing")
+	if !strings.Contains(ansi.Strip(tm.View()), m.status) {
+		t.Fatal("status missing from the workspace header")
 	}
 	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("!")})
 	if !strings.Contains(tm.(Model).View(), "notifications") {
@@ -429,17 +491,37 @@ func TestFolderInfoOnHeader(t *testing.T) {
 	}
 }
 
-// A narrow pane never cuts a tab name in half: all tabs fit, or only the current one shows.
-func TestTabsNeverCut(t *testing.T) {
-	for w := 18; w <= 130; w += 4 {
-		var tm tea.Model = New(config.Default())
-		tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: 30})
-		tm, _ = tm.Update(loadedMsg(fakeResult()))
-		bar := strings.SplitN(ansi.Strip(tm.(Model).searchBar()), "\n", 2)[0]
-		bar = strings.TrimPrefix(bar, " / Search chats ") // "Search" itself contains "arch"
-		if strings.Contains(bar, "arch") && !strings.Contains(bar, "archived") ||
-			strings.Contains(bar, "│ s") && !strings.Contains(bar, "skills & md") {
-			t.Errorf("w=%d tab cut: %q", w, bar)
+func TestTabNavigationInWideAndNarrowPanes(t *testing.T) {
+	for _, w := range []int{18, 30, 45, 80, 120} {
+		var current tea.Model = New(config.Default())
+		current, _ = current.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		current, _ = current.Update(loadedMsg(fakeResult()))
+		m := current.(Model)
+		m.plugLoaded = true
+		strip, hits := m.tabStrip()
+		if len(hits) != len(tabNames) || ansi.StringWidth(strip) != w {
+			t.Fatalf("width %d: tab strip %q, got %d hit regions", w, ansi.Strip(strip), len(hits))
+		}
+		for _, want := range []int{1, 2, 3, 4, 5, 0} {
+			m = current.(Model)
+			click := tea.MouseMsg{X: hits[want].from, Y: m.headerRows(), Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+			current, _ = m.Update(click)
+			if got := current.(Model).tabIndex(); got != want {
+				t.Fatalf("width %d: clicked tab %d, got %d", w, want, got)
+			}
+		}
+		m = current.(Model)
+		m.search.SetValue("claude codex archived")
+		m.searching = true
+		_ = m.search.Focus()
+		current, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+		m = current.(Model)
+		if m.tabIndex() != 1 || m.searching || m.search.Focused() || m.search.Value() != "claude codex archived" {
+			t.Fatalf("width %d: Tab did not switch cleanly from search", w)
+		}
+		current, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+		if current.(Model).tabIndex() != 0 {
+			t.Fatalf("width %d: Shift+Tab did not return to all chats", w)
 		}
 	}
 }

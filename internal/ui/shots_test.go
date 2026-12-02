@@ -55,7 +55,6 @@ func shot(w, h int, setup func(*Model)) string {
 	tm, _ = tm.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	tm, _ = tm.Update(loadedMsg(demoResult()))
 	m := tm.(Model)
-	m.revealed = revealDone
 	m.notice = ""
 	m.res.Missing = nil
 	if setup != nil {

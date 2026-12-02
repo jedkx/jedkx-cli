@@ -187,10 +187,7 @@ func (m Model) libView() string {
 	if w >= 110 {
 		left += m.styles.sDim.Render(" · skills, agents, commands, CLAUDE.md / AGENTS.md")
 	}
-	right := m.tabsFit(w - ansi.StringWidth(left) - 2)
-	gap := max(1, w-ansi.StringWidth(left)-ansi.StringWidth(right))
-	title := ansi.Truncate(left+strings.Repeat(" ", gap)+right, w, "")
-	b.WriteString(ansi.Truncate(title, w-1, "…") + "\n" + m.styles.sRule.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(m.tabHeader(left, ""))
 	b.WriteString(m.shareLine(w) + "\n")
 	rows := m.libRows()
 	for r := 0; r < rows; r++ {

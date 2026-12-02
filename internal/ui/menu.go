@@ -52,45 +52,56 @@ func self(args ...string) func(Model) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) menuItems() []menuItem {
-	archive := "archive the chat"
+	archive := "Archive"
 	if m.archived {
-		archive = "restore the chat"
+		archive = "Restore"
 	}
 	if len(m.markedKeys()) > 0 {
-		archive = "archive / restore the selected"
+		archive = "Archive or restore the selected"
 	}
-	pin := "pin to the top"
+	pin := "Pin to the top"
 	if it, ok := m.selected(); ok && it.Pinned {
-		pin = "unpin"
+		pin = "Unpin"
 	}
-	view := "plain list (no project groups)"
+	if m.chatMenu {
+		return []menuItem{
+			{"enter", "Open", func(m Model) (tea.Model, tea.Cmd) { return m.open(beside()) }, ""},
+			{"t", "Open in a new tab", press("t"), ""},
+			{"p", pin, press("p"), ""},
+			{"r", "Rename", press("r"), ""},
+			{"a", archive, press("a"), ""},
+		}
+	}
+	view := "Plain list"
 	if m.flat {
-		view = "group by project"
+		view = "Group by project"
 	}
 	return []menuItem{
-		{",", "settings", press(","), ""},
-		{"p", pin, press("p"), "this chat"},
-		{"r", "rename", press("r"), ""},
+		{"enter", "Open", func(m Model) (tea.Model, tea.Cmd) { return m.open(beside()) }, "Chat"},
+		{"t", "Open in a new tab", press("t"), ""},
+		{"o", "Open here, full screen", press("o"), ""},
+		{"u", "Continue in the other tool", press("u"), ""},
+		{"i", "Read and copy messages", press("i"), ""},
+		{"ctrl+k", "Compact", press("ctrl+k"), ""},
+		{"p", pin, press("p"), "Organize"},
+		{"r", "Rename", press("r"), ""},
+		{"#", "Tags and note", press("#"), ""},
 		{"a", archive, press("a"), ""},
-		{"#", "tags / a short note", press("#"), ""},
-		{"d", "delete (asks first)", press("d"), ""},
-		{"o", "open here, full screen", press("o"), ""},
-		{"u", "continue in Codex / Claude", press("u"), ""},
-		{"ctrl+k", "compact (/compact)", press("ctrl+k"), ""},
-		{"e", "export as Markdown", press("e"), ""},
-		{"i", "read and copy messages", press("i"), ""},
-		{"y", "copy the resume command", press("y"), ""},
-		{"f", "open the folder", press("f"), ""},
-		{".", "open the folder in VS Code", press("ctrl+o"), ""},
-		{"s", "sort: recent · name · project · size", press("s"), "list"},
+		{"d", "Delete", press("d"), ""},
+		{"e", "Export as Markdown", press("e"), "Share"},
+		{"y", "Copy resume command", press("y"), ""},
+		{"f", "Open folder", press("f"), ""},
+		{".", "Open folder in VS Code", press("ctrl+o"), ""},
+		{"s", "Sort", press("s"), "List"},
 		{"v", view, press("v"), ""},
-		{"ctrl+r", "refresh", press("ctrl+r"), ""},
-		{"alt+c", "free disk: caches, file history", self("clean"), "tools"},
-		{"alt+o", "delete chats older than 30 days", self("clean", "--older", "30"), ""},
-		{"alt+l", "sign in with another Claude account", func(m Model) (tea.Model, tea.Cmd) {
+		{"ctrl+r", "Refresh", press("ctrl+r"), ""},
+		{",", "Settings", press(","), "jedkx"},
+		{"alt+c", "Free disk space", self("clean"), ""},
+		{"alt+o", "Delete chats older than 30 days", self("clean", "--older", "30"), ""},
+		{"alt+l", "Sign in to another Claude account", func(m Model) (tea.Model, tea.Cmd) {
 			return m.run(exec.Command("claude", "/login"), "claude login", newTab, "")
 		}, ""},
-		{"!", "notifications", press("!"), ""},
+		{"!", "Notifications", press("!"), ""},
 	}
 }
 
@@ -124,42 +135,54 @@ func (m Model) menuWidth() int {
 	if m.w < 72 {
 		return 0
 	}
+	if m.menuColumns > 0 {
+		return max(28, min(m.menuColumns, m.w-28))
+	}
 	return min(60, m.w*11/20)
 }
 
-// menuLines are the panel's lines, each at most w wide, at most h tall.
-func (m Model) menuLines(w, h int) []string {
+type menuRow struct {
+	text string
+	item int
+}
+
+func (m Model) menuRows(w, h int) []menuRow {
 	fit := func(s string) string { return ansi.Truncate(s, w, "…") }
 	sub := "for the chats and the tools"
 	if it, ok := m.selected(); ok {
 		sub = it.Label()
 	}
-	head := []string{fit(" " + m.styles.sBold.Render("MORE") + m.styles.sDim.Render("  "+sub)), m.styles.sRule.Render(strings.Repeat("─", w))}
-	foot := []string{m.styles.sRule.Render(strings.Repeat("─", w)), fit(" " + m.keys("key", "do it (works without m too)", "esc", "close"))}
+	title := "Actions"
+	if m.chatMenu {
+		title = "Chat actions"
+	}
+	head := []menuRow{{fit(" " + m.styles.sBold.Render(title) + m.styles.sDim.Render("  "+sub)), -1}, {"", -1}}
+	foot := []menuRow{{"", -1}, {fit(" " + m.keys("↑ ↓", "move", "enter", "run", "esc", "close")), -1}}
 	items := m.menuItems()
 	base := len(head) + len(foot) + len(items)
 	headings := h >= base+3 // a heading per group
 	gaps := h >= base+5     // and a blank line between groups
-	var body []string
+	var body []menuRow
 	for i, it := range items {
 		if it.section != "" && headings {
 			if i > 0 && gaps {
-				body = append(body, "")
+				body = append(body, menuRow{"", -1})
 			}
-			body = append(body, fit("  "+m.styles.sDim.Render(strings.ToUpper(it.section))))
+			body = append(body, menuRow{fit("  " + m.styles.sDim.Bold(true).Render(strings.ToUpper(it.section))), -1})
 		}
 		bar, label := "  ", m.styles.sTitle.Render(it.label)
 		if i == m.menuCursor {
 			bar, label = m.accent().Bold(true).Render("▌ "), m.styles.sBold.Render(it.label)
 		}
-		body = append(body, fit(bar+m.accent().Render(padRight(it.key, 7))+" "+label))
+		gap := strings.Repeat(" ", max(1, w-3-ansi.StringWidth(it.label)-ansi.StringWidth(it.key)))
+		body = append(body, menuRow{fit(bar + label + gap + m.styles.sDim.Render(it.key)), i})
 	}
 	// keep the cursor line in view when the panel is short
 	room := max(1, h-len(head)-len(foot))
 	if len(body) > room {
 		at := 0
 		for i, l := range body {
-			if strings.Contains(l, "▌") {
+			if l.item == m.menuCursor {
 				at = i
 			}
 		}
@@ -167,9 +190,18 @@ func (m Model) menuLines(w, h int) []string {
 		body = body[start : start+room]
 	}
 	for len(body) < room { // the panel runs down to the footer
-		body = append(body, "")
+		body = append(body, menuRow{"", -1})
 	}
 	return append(append(head, body...), foot...)
+}
+
+func (m Model) menuLines(w, h int) []string {
+	rows := m.menuRows(w, h)
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = row.text
+	}
+	return lines
 }
 
 // menuView is the full-screen menu for narrow terminals.
@@ -181,21 +213,33 @@ func (m Model) menuView() string {
 // below the search line down to just above the key hints.
 func (m Model) withMenu(screen string) string {
 	pw := m.menuWidth()
-	lines := strings.Split(screen, "\n")
-	top := m.headerRows() + 2
-	bottom := len(lines) - 3 // the blank line and two hint lines stay
-	if bottom-top < 6 {
-		top, bottom = 0, len(lines)
+	if pw == 0 {
+		return screen
 	}
+	visible := m.drawerWidth(pw)
+	lines := strings.Split(screen, "\n")
+	top, bottom := m.drawerRows(len(lines))
 	panel := m.menuLines(pw-2, bottom-top)
-	left := m.w - pw
+	left := m.w - visible
 	for i, p := range panel {
 		r := top + i
 		if r >= bottom {
 			break
 		}
 		base := padRight(ansi.Truncate(lines[r], left, ""), left)
-		lines[r] = base + m.styles.sRule.Render("│") + " " + p
+		rule := m.styles.sRule
+		if m.draggingMenu {
+			rule = m.accent()
+		}
+		lines[r] = base + ansi.Truncate(rule.Render("│")+" "+p, visible, "")
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m Model) drawerRows(height int) (int, int) {
+	top, bottom := m.headerRows()+2, height-3
+	if bottom-top < 6 {
+		return 0, height
+	}
+	return top, bottom
 }

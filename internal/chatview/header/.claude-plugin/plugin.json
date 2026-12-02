@@ -1,0 +1,7 @@
+{
+  "name": "jedkx-deck",
+  "version": "0.2.0",
+  "description": "A glimmering \"working…\" above the Claude Code prompt while it works.",
+  "author": {"name": "jedkx-cli contributors"},
+  "license": "MIT"
+}

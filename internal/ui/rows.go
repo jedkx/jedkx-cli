@@ -29,6 +29,12 @@ func (m *Model) refilter() {
 	}
 	clear(m.score)
 	for i, it := range m.res.Items {
+		if m.liveFiltered {
+			chat, ok := m.liveChats[it.Key()]
+			if !ok || chat.state != m.liveFilter {
+				continue
+			}
+		}
 		if it.Archived != m.archived { // normal view hides archived; the archived tab shows only them
 			continue
 		}
@@ -166,7 +172,8 @@ func (m Model) previewRows() int {
 	if !m.previewOn {
 		return 0
 	}
-	return min(10, max(3, m.h/3))
+	room := m.h - m.listTop() - 3 - 3 - 2
+	return max(0, min(10, max(3, m.h/3), room))
 }
 
 // listRows = height − header − search(2) − detail(3) − footer(3)
@@ -174,7 +181,10 @@ func (m Model) listRows() int {
 	if m.h == 0 {
 		return 10
 	}
-	return max(1, m.h-m.headerRows()-2-3-3-m.previewRows()) // footer: blank + two hint lines
+	if m.sidePreview() {
+		return max(1, m.h-m.listTop()-3)
+	}
+	return max(1, m.h-m.headerRows()-2-3-3-m.previewRows()-m.liveRows()) // footer: blank + two hint lines
 }
 
 // ---------------------------------------------------------------- groups
@@ -241,7 +251,7 @@ func (m *Model) buildRows() {
 		members[g] = append(members[g], i)
 	}
 	m.labels = groupLabels(order, members, m.res.Items)
-	open := m.search.Value() != ""
+	open := m.search.Value() != "" || m.liveFiltered
 	for _, g := range order {
 		m.rows = append(m.rows, row{group: g, item: -1, n: len(members[g])})
 		if open || !m.folded[g] {

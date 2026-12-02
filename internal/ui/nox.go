@@ -1,96 +1,49 @@
 package ui
 
 import (
+	"github.com/jedkx/jedkx-cli/internal/nox"
 	"math/rand"
-	"strings"
 	"time"
 )
 
 // Nox — the hidden resident. Ported 1:1 from J-Portfolio
 // (src/assets/residentBlockFrames.ts) so the character stays one design.
 
-const (
-	noxW = 34
-	noxH = 12
-)
-
-type sprite []string
-
-var (
-	eyeOpen   = sprite{" ▄████▄ ", "███  ███", "███  ███", " ▀████▀ "}
-	eyeLeft   = sprite{" ▄████▄ ", "██  ████", "██  ████", " ▀████▀ "}
-	eyeRight  = sprite{" ▄████▄ ", "████  ██", "████  ██", " ▀████▀ "}
-	eyeHalf   = sprite{"        ", "▄▄▄▄▄▄▄▄", "▀██  ██▀", "        "}
-	eyeClosed = sprite{"        ", "        ", "▄▄▄▄▄▄▄▄", "        "}
-	eyeHappy  = sprite{"        ", " ▄████▄ ", "██▀  ▀██", "        "}
-	eyeWide   = sprite{" ▄████▄ ", "██    ██", "██    ██", " ▀████▀ "}
-
-	mouthSmile = sprite{"▄      ▄", " ▀▄▄▄▄▀ "}
-	mouthSmall = sprite{"        ", "  ▄▄▄▄  "}
-	mouthOpen  = sprite{" ▄████▄ ", "████████", " ▀████▀ "}
-	mouthChew  = sprite{"        ", " ▄▄▄▄▄▄ "}
-)
-
-func pose(left, right, mouth sprite) []string {
-	grid := make([][]rune, noxH)
-	for y := range grid {
-		grid[y] = []rune(strings.Repeat(" ", noxW))
-	}
-	stamp := func(s sprite, x, y int) {
-		for row, line := range s {
-			for col, r := range []rune(line) {
-				if r != ' ' {
-					grid[y+row][x+col] = r
-				}
-			}
-		}
-	}
-	stamp(left, 3, 3)
-	stamp(right, 23, 3)
-	stamp(mouth, 13, 8)
-	out := make([]string, noxH)
-	for i, r := range grid {
-		out[i] = strings.TrimRight(string(r), " ")
-	}
-	// top rows are empty in the original canvas; keep only rows 2..10 to save space
-	return out[2:11]
-}
-
 type frame struct {
 	d     time.Duration
 	lines []string
 }
 
-func f(ms int, l, r, m sprite) frame {
-	return frame{time.Duration(ms) * time.Millisecond, pose(l, r, m)}
+func f(ms int, l, r, m nox.Sprite) frame {
+	return frame{time.Duration(ms) * time.Millisecond, nox.Pose(l, r, m)}
 }
 
 // idle is the original 14-frame expression sheet.
 var idle = []frame{
-	f(1400, eyeOpen, eyeOpen, mouthSmile),
-	f(55, eyeHalf, eyeOpen, mouthSmile),
-	f(85, eyeClosed, eyeClosed, mouthSmile),
-	f(65, eyeOpen, eyeHalf, mouthSmile),
-	f(1100, eyeOpen, eyeOpen, mouthSmile),
-	f(420, eyeLeft, eyeLeft, mouthSmall),
-	f(420, eyeRight, eyeRight, mouthSmall),
-	f(240, eyeWide, eyeWide, mouthSmall),
-	f(450, eyeHappy, eyeHappy, mouthSmall),
-	f(180, eyeWide, eyeWide, mouthOpen),
-	f(115, eyeHappy, eyeHappy, mouthChew),
-	f(200, eyeClosed, eyeClosed, mouthSmall),
-	f(650, eyeHappy, eyeHappy, mouthSmile),
-	f(130, eyeOpen, eyeClosed, mouthSmile),
+	f(1400, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
+	f(55, nox.EyeHalf, nox.EyeOpen, nox.MouthSmile),
+	f(85, nox.EyeClosed, nox.EyeClosed, nox.MouthSmile),
+	f(65, nox.EyeOpen, nox.EyeHalf, nox.MouthSmile),
+	f(1100, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
+	f(420, nox.EyeLeft, nox.EyeLeft, nox.MouthSmall),
+	f(420, nox.EyeRight, nox.EyeRight, nox.MouthSmall),
+	f(240, nox.EyeWide, nox.EyeWide, nox.MouthSmall),
+	f(450, nox.EyeHappy, nox.EyeHappy, nox.MouthSmall),
+	f(180, nox.EyeWide, nox.EyeWide, nox.MouthOpen),
+	f(115, nox.EyeHappy, nox.EyeHappy, nox.MouthChew),
+	f(200, nox.EyeClosed, nox.EyeClosed, nox.MouthSmall),
+	f(650, nox.EyeHappy, nox.EyeHappy, nox.MouthSmile),
+	f(130, nox.EyeOpen, nox.EyeClosed, nox.MouthSmile),
 }
 
 // Moods are short reactions; Nox returns to idle afterwards.
 var (
-	moodLookLeft  = pose(eyeLeft, eyeLeft, mouthSmall)
-	moodLookRight = pose(eyeRight, eyeRight, mouthSmall)
-	moodHappy     = pose(eyeHappy, eyeHappy, mouthSmile)
-	moodSurprised = pose(eyeWide, eyeWide, mouthOpen)
-	moodSleep     = pose(eyeClosed, eyeClosed, mouthSmall)
-	moodStill     = pose(eyeOpen, eyeOpen, mouthSmile)
+	moodLookLeft  = nox.Pose(nox.EyeLeft, nox.EyeLeft, nox.MouthSmall)
+	moodLookRight = nox.Pose(nox.EyeRight, nox.EyeRight, nox.MouthSmall)
+	moodHappy     = nox.Pose(nox.EyeHappy, nox.EyeHappy, nox.MouthSmile)
+	moodSurprised = nox.Pose(nox.EyeWide, nox.EyeWide, nox.MouthOpen)
+	moodSleep     = nox.Pose(nox.EyeClosed, nox.EyeClosed, nox.MouthSmall)
+	moodStill     = nox.Pose(nox.EyeOpen, nox.EyeOpen, nox.MouthSmile)
 )
 
 // Ambient life — the portfolio's own scheduler (J-Portfolio
@@ -117,60 +70,60 @@ func (g gesture) length() time.Duration {
 // blink is residentBlink: a frog-like stagger, the left lid leads and the right
 // one starts before the left has opened — never both fully shut together.
 var blink = gesture{steps: []frame{
-	f(65, eyeHalf, eyeOpen, mouthSmile),
-	f(85, eyeClosed, eyeOpen, mouthSmile),
-	f(55, eyeClosed, eyeHalf, mouthSmile),
-	f(75, eyeHalf, eyeClosed, mouthSmile),
-	f(115, eyeOpen, eyeClosed, mouthSmile),
-	f(85, eyeOpen, eyeHalf, mouthSmile),
-	f(80, eyeOpen, eyeOpen, mouthSmile),
+	f(65, nox.EyeHalf, nox.EyeOpen, nox.MouthSmile),
+	f(85, nox.EyeClosed, nox.EyeOpen, nox.MouthSmile),
+	f(55, nox.EyeClosed, nox.EyeHalf, nox.MouthSmile),
+	f(75, nox.EyeHalf, nox.EyeClosed, nox.MouthSmile),
+	f(115, nox.EyeOpen, nox.EyeClosed, nox.MouthSmile),
+	f(85, nox.EyeOpen, nox.EyeHalf, nox.MouthSmile),
+	f(80, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
 }}
 
 // notice (clip "notice", frames 72–75): played once when the list opens.
 var notice = gesture{steps: []frame{
-	f(350, eyeWide, eyeWide, mouthSmall),
-	f(110, eyeOpen, eyeOpen, mouthSmall),
-	f(220, eyeHappy, eyeHappy, mouthSmile),
-	f(450, eyeOpen, eyeOpen, mouthSmile),
+	f(350, nox.EyeWide, nox.EyeWide, nox.MouthSmall),
+	f(110, nox.EyeOpen, nox.EyeOpen, nox.MouthSmall),
+	f(220, nox.EyeHappy, nox.EyeHappy, nox.MouthSmile),
+	f(450, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
 }}
 
 // search (frames 76–80): looks for you after a quiet spell.
 var search = gesture{steps: []frame{
-	f(600, eyeLeft, eyeLeft, mouthSmall),
-	f(130, eyeOpen, eyeOpen, mouthSmall),
-	f(700, eyeRight, eyeRight, mouthSmall),
-	f(130, eyeOpen, eyeOpen, mouthSmall),
-	f(400, eyeOpen, eyeOpen, mouthSmile),
+	f(600, nox.EyeLeft, nox.EyeLeft, nox.MouthSmall),
+	f(130, nox.EyeOpen, nox.EyeOpen, nox.MouthSmall),
+	f(700, nox.EyeRight, nox.EyeRight, nox.MouthSmall),
+	f(130, nox.EyeOpen, nox.EyeOpen, nox.MouthSmall),
+	f(400, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
 }}
 
 // sleepy (frames 61–65): droops, fights it once, then sleeps and holds.
 var sleepy = gesture{sleeps: true, steps: []frame{
-	f(700, eyeHalf, eyeHalf, mouthSmile),
-	f(220, eyeOpen, eyeOpen, mouthSmile),
-	f(900, eyeHalf, eyeHalf, mouthSmall),
-	f(200, eyeClosed, eyeHalf, mouthSmall),
-	f(1200, eyeClosed, eyeClosed, mouthSmall),
+	f(700, nox.EyeHalf, nox.EyeHalf, nox.MouthSmile),
+	f(220, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
+	f(900, nox.EyeHalf, nox.EyeHalf, nox.MouthSmall),
+	f(200, nox.EyeClosed, nox.EyeHalf, nox.MouthSmall),
+	f(1200, nox.EyeClosed, nox.EyeClosed, nox.MouthSmall),
 }}
 
 // asleep is the face held until a key.
-var asleep = pose(eyeClosed, eyeClosed, mouthSmall)
+var asleep = nox.Pose(nox.EyeClosed, nox.EyeClosed, nox.MouthSmall)
 
 // wake (frames 68–71, "notice" after sleep): a key wakes Nox up.
 var wake = gesture{steps: []frame{
-	f(150, eyeHalf, eyeHalf, mouthSmall),
-	f(220, eyeWide, eyeWide, mouthSmall),
-	f(180, eyeOpen, eyeOpen, mouthSmall),
-	f(500, eyeOpen, eyeOpen, mouthSmile),
+	f(150, nox.EyeHalf, nox.EyeHalf, nox.MouthSmall),
+	f(220, nox.EyeWide, nox.EyeWide, nox.MouthSmall),
+	f(180, nox.EyeOpen, nox.EyeOpen, nox.MouthSmall),
+	f(500, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
 }}
 
 // surprised (frames 20–25): errors and "delete for good?".
 var surprised = gesture{steps: []frame{
-	f(140, eyeWide, eyeWide, mouthSmall),
-	f(100, eyeWide, eyeWide, mouthOpen),
-	f(420, eyeWide, eyeWide, mouthOpen),
-	f(160, eyeWide, eyeWide, mouthSmall),
-	f(180, eyeOpen, eyeOpen, mouthSmall),
-	f(350, eyeOpen, eyeOpen, mouthSmile),
+	f(140, nox.EyeWide, nox.EyeWide, nox.MouthSmall),
+	f(100, nox.EyeWide, nox.EyeWide, nox.MouthOpen),
+	f(420, nox.EyeWide, nox.EyeWide, nox.MouthOpen),
+	f(160, nox.EyeWide, nox.EyeWide, nox.MouthSmall),
+	f(180, nox.EyeOpen, nox.EyeOpen, nox.MouthSmall),
+	f(350, nox.EyeOpen, nox.EyeOpen, nox.MouthSmile),
 }}
 
 // idleWait is the rest before the next blink or cue: 2200 + rand·2400 ms.

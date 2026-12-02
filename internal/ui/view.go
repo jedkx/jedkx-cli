@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"github.com/jedkx/jedkx-cli/internal/nox"
 	"strings"
 	"time"
 
@@ -41,19 +42,18 @@ func (m Model) viewScreen() string {
 		b.WriteString(m.menuView())
 		return b.String()
 	}
-	if m.plug {
+	switch {
+	case m.plug:
 		b.WriteString(m.plugView())
-		return b.String()
-	}
-	if m.lib {
+	case m.lib:
 		b.WriteString(m.libView())
-		return b.String()
+	default:
+		b.WriteString(m.searchBar())
+		b.WriteString(m.liveSummary())
+		b.WriteString(m.workspace())
+		b.WriteString(m.footer())
 	}
-	b.WriteString(m.searchBar())
-	b.WriteString(m.list())
-	b.WriteString(m.detail())
-	b.WriteString(m.footer())
-	if m.menu {
+	if m.menu || m.menuMotion.active {
 		return m.withMenu(b.String())
 	}
 	return b.String()
@@ -86,18 +86,82 @@ func (m Model) header() string {
 	face := m.face()
 	var b strings.Builder
 	for i := range face {
-		left := m.styles.sNox.Render(padRight(face[i], noxW+2))
+		left := m.styles.sNox.Render(padRight(face[i], nox.Width+2))
 		right := ""
 		if i < len(info) {
 			right = info[i]
-			if m.revealed < revealDone {
-				right = ansi.Truncate(right, m.revealed, "")
-			}
 		}
 		b.WriteString(ansi.Truncate(" "+left+right, m.w-1, "…") + "\n")
 	}
 	b.WriteString(m.speech(3) + "\n")
 	return b.String()
+}
+
+func (m Model) infoLines() []string {
+	label := func(s string) string { return m.styles.sDim.Render(padRight(strings.ToUpper(s), 10)) }
+	counts := map[string]int{}
+	for _, it := range m.res.Items {
+		counts[it.Tool]++
+	}
+	var parts []string
+	for _, t := range m.res.Tools {
+		parts = append(parts, m.styles.toolStyle[t].Render(t)+" "+m.styles.sText.Render(fmt.Sprint(counts[t])))
+	}
+	sessions := m.styles.sBold.Render(fmt.Sprintf("%d chats", len(m.res.Items)))
+	if len(parts) > 0 {
+		sessions += m.styles.sDim.Render("  ·  ") + strings.Join(parts, m.styles.sDim.Render("  ·  "))
+	}
+	if m.loading {
+		sessions = m.styles.sDim.Render("scanning…")
+	}
+	if wave := m.workingLine(); wave != "" {
+		sessions += "    " + wave
+	} else if state, ok := m.liveOverall(); ok {
+		sessions += "   " + m.liveBadge(state, true)
+	}
+	lines := []string{
+		m.accent().Bold(true).Render(app.Name) + "  " + m.styles.sDim.Render(app.Version),
+		m.styles.sRule.Render(strings.Repeat("─", 30)),
+		sessions,
+	}
+	if len(m.res.Items) > 0 {
+		last := m.res.Items[0]
+		for _, it := range m.res.Items { // most recent, ignoring pins
+			if it.Updated.After(last.Updated) {
+				last = it
+			}
+		}
+		room := max(10, m.w-nox.Width-16)
+		lines = append(lines,
+			label("latest")+m.styles.sText.Render(ansi.Truncate(last.Label(), room, "…")),
+			label("")+m.styles.sMuted.Render(last.Project())+m.styles.sDim.Render(join(" · ", last.Branch, ago(last.Updated))),
+		)
+	}
+	if acc := m.accountLine(); acc != "" {
+		lines = append(lines, label("account")+acc)
+	}
+	if m.notice != "" {
+		var u string
+		switch m.updState {
+		case updDownloading:
+			u = m.accent().Render("downloading "+m.notice+"…") + m.styles.sDim.Render("  keep the list open a moment")
+		case updInstalled:
+			u = m.styles.sOK.Render("✓ "+m.notice+" installed") + m.styles.sDim.Render("  → quit (q) and open jedkx-cli again")
+		case updFailed:
+			msg := "could not update"
+			if m.updErr != nil {
+				msg += ": " + m.updErr.Error()
+			}
+			u = m.styles.sWarn.Render(ansi.Truncate(msg, 50, "…")) + m.styles.sDim.Render("  → jedkx-cli update")
+		default:
+			u = m.accent().Render(m.notice+" available") + m.styles.sDim.Render("  → jedkx-cli update")
+		}
+		lines = append(lines, label("update")+u)
+	}
+	for _, t := range m.res.Missing {
+		lines = append(lines, label("note")+m.styles.sWarn.Render(t+" is not on PATH")+m.styles.sDim.Render(" — sessions listed, cannot open"))
+	}
+	return lines
 }
 
 // speech is the line under Nox: what just happened, like Nox saying it.
@@ -139,68 +203,6 @@ func (m Model) logView() string {
 	return b.String()
 }
 
-func (m Model) infoLines() []string {
-	label := func(s string) string { return m.styles.sDim.Render(padRight(strings.ToUpper(s), 10)) }
-	counts := map[string]int{}
-	for _, it := range m.res.Items {
-		counts[it.Tool]++
-	}
-	var parts []string
-	for _, t := range m.res.Tools {
-		parts = append(parts, m.styles.toolStyle[t].Render(t)+" "+m.styles.sText.Render(fmt.Sprint(counts[t])))
-	}
-	sessions := m.styles.sBold.Render(fmt.Sprintf("%d chats", len(m.res.Items)))
-	if len(parts) > 0 {
-		sessions += m.styles.sDim.Render("  ·  ") + strings.Join(parts, m.styles.sDim.Render("  ·  "))
-	}
-	if m.loading {
-		sessions = m.styles.sDim.Render("scanning…")
-	}
-	lines := []string{
-		m.accent().Bold(true).Render(app.Name) + "  " + m.styles.sDim.Render(app.Version),
-		m.styles.sRule.Render(strings.Repeat("─", 30)),
-		sessions,
-	}
-	if len(m.res.Items) > 0 {
-		last := m.res.Items[0]
-		for _, it := range m.res.Items { // most recent, ignoring pins
-			if it.Updated.After(last.Updated) {
-				last = it
-			}
-		}
-		room := max(10, m.w-noxW-16)
-		lines = append(lines,
-			label("latest")+m.styles.sText.Render(ansi.Truncate(last.Label(), room, "…")),
-			label("")+m.styles.sMuted.Render(last.Project())+m.styles.sDim.Render(join(" · ", last.Branch, ago(last.Updated))),
-		)
-	}
-	if acc := m.accountLine(); acc != "" {
-		lines = append(lines, label("account")+acc)
-	}
-	if m.notice != "" {
-		var u string
-		switch m.updState {
-		case updDownloading:
-			u = m.accent().Render("downloading "+m.notice+"…") + m.styles.sDim.Render("  keep the list open a moment")
-		case updInstalled:
-			u = m.styles.sOK.Render("✓ "+m.notice+" installed") + m.styles.sDim.Render("  → quit (q) and open jedkx-cli again")
-		case updFailed:
-			msg := "could not update"
-			if m.updErr != nil {
-				msg += ": " + m.updErr.Error()
-			}
-			u = m.styles.sWarn.Render(ansi.Truncate(msg, 50, "…")) + m.styles.sDim.Render("  → jedkx-cli update")
-		default:
-			u = m.accent().Render(m.notice+" available") + m.styles.sDim.Render("  → jedkx-cli update")
-		}
-		lines = append(lines, label("update")+u)
-	}
-	for _, t := range m.res.Missing {
-		lines = append(lines, label("note")+m.styles.sWarn.Render(t+" is not on PATH")+m.styles.sDim.Render(" — sessions listed, cannot open"))
-	}
-	return lines
-}
-
 // accountLine: which account each tool is signed in with, dim ("claude a@b · codex c@d").
 func (m Model) accountLine() string {
 	var parts []string
@@ -227,48 +229,83 @@ func (m Model) searchBar() string {
 			left += m.styles.sMuted.Background(m.styles.cSearch).Render("Search chats ")
 		}
 	}
-	count := m.styles.sDim.Render(fmt.Sprintf("  %d ", len(m.view)))
-	right := m.tabsFit(m.w-ansi.StringWidth(left)-ansi.StringWidth(count)-1) + count
-	gap := max(1, m.w-ansi.StringWidth(left)-ansi.StringWidth(right))
-	line := ansi.Truncate(left+strings.Repeat(" ", gap)+right, m.w, "")
-	return line + "\n" + m.styles.sRule.Render(strings.Repeat("─", m.w)) + "\n"
+	return m.tabHeader(left, m.styles.sDim.Render(m.searchCount()))
 }
 
-// tabsFit is tabsBar when it fits in room; otherwise only the current tab and
-// where it is ("[codex] 3/5"), so a narrow pane never cuts the tabs mid-word.
-func (m Model) tabsFit(room int) string {
-	if full := m.tabsBar(); ansi.StringWidth(full) <= room {
-		return full
-	}
-	cur := m.tabIndex()
-	active := m.accent().Bold(true).Background(m.styles.cSelect).Render(" " + tabNames[cur] + " ")
-	short := active + m.styles.sDim.Render(fmt.Sprintf(" %d/%d", cur+1, len(tabNames)))
-	if ansi.StringWidth(short) <= room {
-		return short
-	}
-	return active
+func (m Model) searchCount() string {
+	return fmt.Sprintf("  %d ", len(m.view))
 }
 
-// tabsBar shows every tab — chats (all · claude · codex · archived) │ skills & md —
-// with the current one in brackets; tab / shift+tab move through them.
-func (m Model) tabsBar() string {
+type cellHit struct{ from, to int }
+
+func alignRow(left, right string, width int) string {
+	width = max(0, width)
+	rightWidth := ansi.StringWidth(right)
+	if rightWidth >= width {
+		return ansi.Truncate(right, width, "")
+	}
+	room := width - rightWidth
+	left = ansi.Truncate(left, room, "…")
+	return left + strings.Repeat(" ", max(0, room-ansi.StringWidth(left))) + right
+}
+
+func (m Model) tabHeader(left, right string) string {
+	tabs, _ := m.tabStrip()
+	return tabs + "\n" + alignRow(left, right, m.w) + "\n"
+}
+
+// Tabs keep the same row and hit regions on every page: the current one on a
+// block, the library tabs behind a │, and a rule running on to the edge.
+func (m Model) tabStrip() (string, []cellHit) {
+	names := tabNames
+	sep := " │"
+	for _, compact := range [][]string{
+		{"all", "claude", "codex", "archived", "skills", "plugins"},
+		{"all", "cl", "cx", "arc", "lib", "mod"},
+		{"A", "C", "X", "R", "L", "M"},
+	} {
+		if 1+ansi.StringWidth(strings.Join(names, ""))+2*len(names)+ansi.StringWidth(sep) <= m.w {
+			break
+		}
+		names = compact
+	}
+	padding := " "
+	if 1+ansi.StringWidth(strings.Join(names, ""))+2*len(names)+ansi.StringWidth(sep) > m.w {
+		padding, sep = "", " "
+	}
 	var b strings.Builder
-	cur := m.tabIndex()
-	for i, name := range tabNames {
-		if i == libTab {
-			b.WriteString(m.styles.sRule.Render(" │"))
-		}
-		if i == cur {
-			b.WriteString(m.accent().Bold(true).Background(m.styles.cSelect).Render(" " + name + " "))
-		} else {
-			b.WriteString(m.styles.sDim.Render(" " + name + " "))
-		}
+	var hits []cellHit
+	x := 0
+	if m.w > 2*len(names) {
+		b.WriteString(" ")
+		x = 1
 	}
-	return b.String()
+	for i, name := range names {
+		if i == libTab && x+ansi.StringWidth(sep) < m.w {
+			b.WriteString(m.styles.sRule.Render(sep))
+			x += ansi.StringWidth(sep)
+		}
+		next := x + ansi.StringWidth(padding+name+padding)
+		if next > m.w {
+			break
+		}
+		if i == m.tabIndex() {
+			b.WriteString(m.accent().Bold(true).Background(m.styles.cSelect).Render(padding + name + padding))
+		} else {
+			b.WriteString(m.styles.sDim.Render(padding + name + padding))
+		}
+		hits = append(hits, cellHit{x, next})
+		x = next
+	}
+	if rest := m.w - x; rest >= 3 {
+		b.WriteString(" " + m.styles.sRule.Render(strings.Repeat("─", rest-1)))
+	} else {
+		b.WriteString(strings.Repeat(" ", max(0, rest)))
+	}
+	return b.String(), hits
 }
 
-func (m Model) list() string {
-	rows := m.listRows()
+func (m Model) list(rows int) string {
 	var b strings.Builder
 	if len(m.view) == 0 {
 		msg := "no sessions yet — run claude or codex once, then come back"
@@ -304,10 +341,7 @@ func (m Model) list() string {
 			}
 		}
 
-		bar := "  "
-		if sel {
-			bar = m.accent().Bold(true).Render("▌ ")
-		}
+		bar := m.selectionBar(c, sel)
 		pin := "  "
 		if it.Pinned {
 			pin = m.accent().Render("● ")
@@ -340,6 +374,21 @@ func (m Model) list() string {
 			mark = m.toolGlyphOf(it.Tool) + " "
 			fixed += 2
 		}
+		liveLabel := ""
+		if session, active := m.liveChats[it.Key()]; active {
+			if m.w >= 58 {
+				liveLabel = padRight(m.liveBadge(session.state, true), 11)
+				if session.state == liveReady && time.Now().Before(m.liveFlash[it.Key()]) {
+					liveLabel = padRight(m.styles.sOK.Bold(true).Render("✦ Ready"), 11)
+				}
+				fixed += 11
+			} else if m.w >= 24 {
+				mark = m.liveBadge(session.state, false) + " "
+				if session.state == liveReady && time.Now().Before(m.liveFlash[it.Key()]) {
+					mark = m.styles.sOK.Bold(true).Render("✦") + " "
+				}
+			}
+		}
 		if m.w >= 40 { // narrow side pane: titles matter more than the tool name
 			tool = m.styles.sDim.Render(padRight(it.Tool, 7))
 			fixed += 7
@@ -358,7 +407,8 @@ func (m Model) list() string {
 			titleSt = m.styles.sBold.Background(m.styles.cSelect)
 		}
 		title := titleSt.Render(padRight(ansi.Truncate(it.Label(), tw-1, "…"), tw))
-		b.WriteString(bar + indent + pin + mark + title + tool + project + branch + tok + age + "\n")
+		row := bar + indent + pin + mark + title + liveLabel + tool + project + branch + tok + age
+		b.WriteString(ansi.Truncate(row, m.w, "…") + "\n")
 	}
 	return b.String()
 }
@@ -379,34 +429,25 @@ func (m Model) detail() string {
 		prompt = "—"
 	}
 	l1 := "  " + m.styles.sDim.Render("› ") + m.styles.sMuted.Render(ansi.Truncate(prompt, w-2, "…"))
-	l2 := "  " + m.styles.sDim.Render(ansi.Truncate(join("  ", it.CWD, shortID(it.ID), it.Updated.Format("2006-01-02 15:04"), strings.Join(it.Tags, " ")), w, "…"))
-	if !m.previewOn {
+	metadata := join("  ", it.CWD, shortID(it.ID), it.Updated.Format("2006-01-02 15:04"), strings.Join(it.Tags, " "))
+	if live, ok := m.liveChats[it.Key()]; ok {
+		metadata = join("  ", m.liveBadge(live.state, true), live.tool, metadata)
+	}
+	l2 := "  " + m.styles.sDim.Render(ansi.Truncate(metadata, w, "…"))
+	if !m.previewVisible() {
 		return rule + l1 + "\n" + l2 + "\n"
 	}
 	// preview: the latest messages, newest at the bottom, one line each
 	n := m.previewRows() + 1
-	turns := m.preview
-	if len(turns) > n {
-		turns = turns[len(turns)-n:]
+	lines := make([]string, n)
+	padding := 2
+	if m.workspaceMotion.reveal && m.workspaceMotion.moving {
+		padding += (drawerSteps - m.workspaceMotion.step) / 2
 	}
+	m.writePreview(lines, m.w, padding)
 	var b strings.Builder
 	b.WriteString(rule + l2 + "\n")
-	for i := 0; i < n; i++ {
-		if i >= len(turns) {
-			if i == 0 {
-				b.WriteString("  " + m.styles.sDim.Render("no messages to show") + "\n")
-			} else {
-				b.WriteString("\n")
-			}
-			continue
-		}
-		t := turns[i]
-		who, st := m.accent().Render("you › "), m.styles.sTitle
-		if !t.User {
-			who, st = m.styles.sNeon.Render("ai  ‹ "), m.styles.sMuted
-		}
-		b.WriteString("  " + who + st.Render(ansi.Truncate(t.Text, w-6, "…")) + "\n")
-	}
+	b.WriteString(strings.Join(lines, "\n") + "\n")
 	return b.String()
 }
 
@@ -466,6 +507,8 @@ func (m Model) footerLines() (string, string) {
 		return m.keys("enter", "save", "esc", "cancel"), m.styles.sDim.Render("words separated by spaces; search finds them")
 	case m.renaming:
 		return m.keys("enter", "save", "esc", "cancel"), m.styles.sDim.Render("empty name = original title")
+	case m.liveSelection != "":
+		return m.keys("↑ ↓", "live sessions", "enter", "switch"), m.keys("esc", "chat list", "f6", "switch focus")
 	case m.searching:
 		return m.keys("enter", "open chat", "esc", "stop searching"), m.keys("ctrl+f", "search inside chats", "↑ ↓", "move")
 	}
@@ -496,19 +539,23 @@ func (m Model) paneKeys() string {
 // hints are the keys that make sense for what is selected, most useful first,
 // labelled in everyday words.
 func (m Model) hints() []string {
+	var live []string
+	if m.liveRows() >= 2 {
+		live = []string{"f6", "live"}
+	}
 	if g, ok := m.onGroup(); ok {
 		action := "close group"
 		if m.folded[g] {
 			action = "open group"
 		}
-		return []string{"enter", action, "n", "new chat here", "x", "select folder", "z", "close all", "/", "search", "v", "plain list", "ctrl+r", "refresh", "q", "quit"}
+		return append(live, "enter", action, "n", "new chat here", "x", "select folder", "z", "close all", "/", "search", "v", "plain list", "ctrl+r", "refresh", "q", "quit")
 	}
 	if len(m.rows) == 0 {
-		return []string{"n", "new chat", "ctrl+r", "look again", "q", "quit"}
+		return append(live, "n", "new chat", "ctrl+r", "look again", "q", "quit")
 	}
 	// only the everyday keys; the rest are in the m menu (their keys work here too)
-	return []string{"enter", "open", "t", "new tab", "/", "search",
-		"m", "more", "i", "read", "x", "select", "space", "preview", "tab", "tabs", "q", "quit"}
+	return append(live, "enter", "open", "t", "new tab", "/", "search",
+		"m", "more", "i", "read", "x", "select", "space", "preview", "tab", "tabs", "q", "quit")
 }
 
 // keysWrap lays key hints over up to n lines; the last line ends with "? help".

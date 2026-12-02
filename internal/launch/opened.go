@@ -12,12 +12,12 @@ import (
 // Chats opened from the list (beside it or in a tab) leave a small marker while
 // they run: <cache>/open/<key>.json with the wrapper's pid, the tab title and
 // where it is. Enter on a chat that already runs focuses it instead of starting
-// a second copy. Nothing polls: markers are read only when you open a chat, and
-// one whose process is gone is dropped then. Chats started outside jedkx-cli
-// leave no marker.
+// a second copy. An obsolete marker is dropped when checking for a duplicate.
+// Chats started outside jedkx-cli leave no marker.
 
 // Opened is a running chat that jedkx-cli started.
 type Opened struct {
+	Key   string `json:"key,omitempty"`
 	PID   int    `json:"pid"`
 	Start int64  `json:"start"` // the process's start time: a reused pid is not this process
 	Title string `json:"title"`
@@ -70,7 +70,7 @@ func claim(key string, pid int, title, where string) {
 	}
 	f := markerFile(key)
 	dropPID(pid, f) // that chat is no longer in this tab
-	b, _ := json.Marshal(Opened{PID: pid, Start: start, Title: title, Where: where})
+	b, _ := json.Marshal(Opened{Key: key, PID: pid, Start: start, Title: title, Where: where})
 	if os.MkdirAll(openDir(), 0o755) == nil {
 		_ = os.WriteFile(f, b, 0o600)
 	}
@@ -99,9 +99,36 @@ func mark(key, title, where string) func() {
 	if key == "" {
 		return done
 	}
-	b, _ := json.Marshal(Opened{PID: pid, Start: started(pid), Title: title, Where: where})
+	b, _ := json.Marshal(Opened{Key: key, PID: pid, Start: started(pid), Title: title, Where: where})
 	if os.MkdirAll(openDir(), 0o755) == nil {
 		_ = os.WriteFile(markerFile(key), b, 0o600)
 	}
 	return done
+}
+
+// OpenSessions reads current wrappers without modifying their markers.
+func OpenSessions() []Opened {
+	entries, _ := os.ReadDir(openDir())
+	var sessions []Opened
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		var session Opened
+		b, err := os.ReadFile(filepath.Join(openDir(), entry.Name()))
+		if err != nil || json.Unmarshal(b, &session) != nil || session.PID <= 0 ||
+			session.Start == 0 || started(session.PID) != session.Start {
+			continue
+		}
+		if session.Key == "" {
+			// Older wrappers stored the tool and id only in the marker filename.
+			tool, id, ok := strings.Cut(strings.TrimSuffix(entry.Name(), ".json"), "_")
+			if !ok || id == "" || (tool != "claude" && tool != "codex") {
+				continue
+			}
+			session.Key = tool + ":" + id
+		}
+		sessions = append(sessions, session)
+	}
+	return sessions
 }

@@ -12,7 +12,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jedkx/jedkx-cli/internal/account"
 	"github.com/jedkx/jedkx-cli/internal/app"
@@ -62,6 +61,11 @@ func (m Model) tabIndex() int {
 func (m Model) setTab(i int) (tea.Model, tea.Cmd) {
 	n := len(tabNames)
 	i = ((i % n) + n) % n
+	m.searching = false
+	m.search.Blur()
+	m.liveSelection = ""
+	m.lastMouseKey = ""
+	m.liveFiltered = false
 	if i == plugTab {
 		m.plug, m.lib, m.archived, m.plugAsk = true, false, false, false
 		if !m.plugLoaded {
@@ -124,57 +128,77 @@ type Model struct {
 
 	// Nox says what happened, in the line under the header: fresh for a few
 	// seconds, then faded; errors stay red until a key. `!` shows the history.
-	status         string
-	statusBad      bool
-	statusFaded    bool
-	statusAt       time.Time
-	statusSeq      int // bumps on every new message; its timer fades only that one
-	events         []event
-	showLog        bool
-	rescanSays     int // 0 quiet, 1 = say only when new chats came, 2 = always (ctrl+r)
-	moodPending    bool
-	lastKey        time.Time         // last key: Nox searches / dozes after a quiet spell
-	lastCue        time.Time         // last search / sleep; at most one every cueCooldown
-	asleep         bool              // eyes shut until a key
-	clip           *gesture          // a reaction to play (surprised), started by withMood
-	deleting       bool              // waiting for y/n on delete
-	deleteKey      string            // the session the y/n is about
-	deleteKeys     []string          // or, with chats selected, all of them
-	marked         map[string]bool   // x / X: chats selected for a bulk action
-	labels         map[string]string // group key (full folder path) → name shown
-	previewOn      bool              // space: last messages of the selected chat
-	preview        []source.Turn
-	previewKey     string
-	settings       settingsScreen
-	reader         messageReader
-	checkingClaude bool
-	sortBy         int  // index into sortModes
-	lib            bool // L: the library (skills, CLAUDE.md, agents…)
-	libItems       []library.Entry
-	plug           bool // the plugins & mcp tab
-	plugItems      []plugins.Entry
-	plugLoaded     bool
-	plugCursor     int
-	plugOffset     int
-	plugBusy       string // a change Claude Code is still making
-	plugAsk        bool   // "remove …? y/n"
-	menu           bool   // m: the "more" menu
-	menuCursor     int
-	libCursor      int
-	shareItems     []share.Item // skills / md / chats shared between the tools (nil: not possible here)
-	shareAsk       bool         // "share …? y/n"
-	shareBusy      bool
-	libOffset      int
-	tokens         map[string]tokCount // chat key → tokens used (counted in the background)
-	score          map[int]int         // item index → how well it matches the search
-	ranked         bool                // the search has words: best matches first
-	deepAuto       bool                // the inside-chat search started by itself (nothing matched)
-	deepQ          string              // query the inside-chat search ran for
-	deep           map[string]int      // chats whose text matches deepQ → how well
-	notice         string              // a newer version: the UPDATE line in the header
-	updState       int                 // updAvailable … updFailed
-	updErr         error
-	revealed       int // characters of the info block shown so far (text-reveal)
+	status          string
+	statusBad       bool
+	statusFaded     bool
+	statusAt        time.Time
+	statusSeq       int // bumps on every new message; its timer fades only that one
+	events          []event
+	showLog         bool
+	rescanSays      int // 0 quiet, 1 = say only when new chats came, 2 = always (ctrl+r)
+	moodPending     bool
+	lastKey         time.Time         // last key: Nox searches / dozes after a quiet spell
+	lastCue         time.Time         // last search / sleep; at most one every cueCooldown
+	asleep          bool              // eyes shut until a key
+	clip            *gesture          // a reaction to play (surprised), started by withMood
+	deleting        bool              // waiting for y/n on delete
+	deleteKey       string            // the session the y/n is about
+	deleteKeys      []string          // or, with chats selected, all of them
+	marked          map[string]bool   // x / X: chats selected for a bulk action
+	labels          map[string]string // group key (full folder path) → name shown
+	previewOn       bool              // space: last messages of the selected chat
+	preview         []source.Turn
+	previewKey      string
+	previewHidden   bool
+	previewColumns  int
+	previewScroll   int
+	previewLoading  bool
+	previewDrag     bool
+	lastMouseKey    string
+	lastMouseTime   time.Time
+	wheelClick      wheelClick
+	workspaceMotion workspaceMotion
+	settings        settingsScreen
+	reader          messageReader
+	checkingClaude  bool
+	sortBy          int  // index into sortModes
+	lib             bool // L: the library (skills, CLAUDE.md, agents…)
+	libItems        []library.Entry
+	plug            bool // the plugins & mcp tab
+	plugItems       []plugins.Entry
+	plugLoaded      bool
+	plugCursor      int
+	plugOffset      int
+	plugBusy        string // a change Claude Code is still making
+	plugAsk         bool   // "remove …? y/n"
+	menu            bool   // m: the "more" menu
+	menuCursor      int
+	chatMenu        bool
+	menuMotion      drawerMotion
+	menuColumns     int
+	draggingMenu    bool
+	liveChats       map[string]liveChat
+	liveSelection   string
+	liveFiltered    bool
+	liveFilter      liveState
+	liveFlash       map[string]time.Time
+	liveFrame       int  // the live strip's animation step
+	livePulsing     bool // a livePulse tick is pending
+	blurred         bool // the terminal window does not have the focus
+	libCursor       int
+	shareItems      []share.Item // skills / md / chats shared between the tools (nil: not possible here)
+	shareAsk        bool         // "share …? y/n"
+	shareBusy       bool
+	libOffset       int
+	tokens          map[string]tokCount // chat key → tokens used (counted in the background)
+	score           map[int]int         // item index → how well it matches the search
+	ranked          bool                // the search has words: best matches first
+	deepAuto        bool                // the inside-chat search started by itself (nothing matched)
+	deepQ           string              // query the inside-chat search ran for
+	deep            map[string]int      // chats whose text matches deepQ → how well
+	notice          string              // a newer version: the UPDATE line in the header
+	updState        int                 // updAvailable … updFailed
+	updErr          error
 }
 
 // New builds the model; nothing is scanned until Init.
@@ -195,20 +219,17 @@ func New(cfg config.Config) Model {
 		cfg.Animation = false
 	}
 	now := time.Now()
-	m := Model{cfg: cfg, styles: styles, store: meta.Load(meta.File()), search: si, rename: ri, loading: true, notice: update.Notice(), lastKey: now, lastCue: now,
+	m := Model{cfg: cfg, styles: styles, store: meta.Load(meta.File()), search: si, rename: ri, loading: true, previewHidden: true, notice: update.Notice(), lastKey: now, lastCue: now,
 		accounts: map[string]string{"claude": account.Claude(), "codex": account.Codex()}}
 	m.search.Cursor.Style, m.rename.Cursor.Style = m.accent(), m.accent()
-	if !cfg.Animation {
-		m.revealed = revealDone
-	}
 	return m
 }
 
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{m.load()}
+	cmds := []tea.Cmd{m.load()} // loadedMsg reads the live sessions
 	if m.cfg.Animation {
 		// like the portfolio: Nox notices you once, then rests and blinks
-		cmds = append(cmds, func() tea.Msg { return playMsg{notice} }, revealTick())
+		cmds = append(cmds, func() tea.Msg { return playMsg{notice} })
 	}
 	if c := autoUpdate(m.cfg); c != nil {
 		cmds = append(cmds, c)
@@ -216,19 +237,7 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// text-reveal (jedkx animations): the info block types in once, one character per
-// 30 ms stagger like J-Portfolio's textReveal, then the ticker stops for good.
-const (
-	revealStagger   = 30 * time.Millisecond
-	revealDone      = 1 << 30
-	caretHalfPeriod = 500 * time.Millisecond
-)
-
-type revealMsg struct{}
-
-func revealTick() tea.Cmd {
-	return tea.Tick(revealStagger, func(time.Time) tea.Msg { return revealMsg{} })
-}
+const caretHalfPeriod = 500 * time.Millisecond
 
 func (m Model) load() tea.Cmd {
 	store := m.store
@@ -312,7 +321,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return next, cmd
 	}
 	cmds := []tea.Cmd{cmd}
-	if mm.previewOn && !mm.settings.open && mm.reader.request == nil {
+	if mouse := mm.updateDrawerMouse(m); mouse != nil {
+		cmds = append(cmds, mouse)
+	}
+	if motion := mm.updateDrawer(m.menu, msg); motion != nil {
+		cmds = append(cmds, motion)
+	}
+	if motion := mm.animateWorkspace(m, msg); motion != nil {
+		cmds = append(cmds, motion)
+	}
+	if mm.previewVisible() && mm.mouseWorkspace() {
 		cmds = append(cmds, mm.syncPreview())
 	}
 	// a status message stays a few seconds, then the footer shows the keys again
@@ -338,19 +356,20 @@ const focusRescan = 3 * time.Second
 func (m *Model) syncPreview() tea.Cmd {
 	it, ok := m.selected()
 	if !ok {
-		m.preview, m.previewKey = nil, ""
+		m.preview, m.previewKey, m.previewLoading = nil, "", false
 		return nil
 	}
 	if it.Key() == m.previewKey {
 		return nil
 	}
 	key, s := it.Key(), it.Session
-	m.previewKey, m.preview = key, nil
+	m.previewKey, m.preview, m.previewScroll = key, nil, 0
 	a := catalog.Adapter(it.Tool)
 	if a == nil {
 		return nil
 	}
-	return func() tea.Msg { return previewMsg{key, a.Preview(s, 12)} }
+	m.previewLoading = true
+	return func() tea.Msg { return previewMsg{key, a.Preview(s, 32)} }
 }
 
 // previewMsg carries a preview read in the background.
@@ -361,7 +380,30 @@ type previewMsg struct {
 
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case liveSnapshot:
+		cmd := m.updateLiveSnapshot(msg)
+		return m, cmd
+	case liveFlashEnd:
+		now := time.Now()
+		for key, until := range m.liveFlash {
+			if !now.Before(until) {
+				delete(m.liveFlash, key)
+			}
+		}
+		return m, nil
+	case tea.MouseMsg:
+		return m.updateMouse(tea.MouseEvent(msg))
+	case livePulse:
+		return m, m.stepLivePulse()
+	case tea.BlurMsg:
+		m.blurred = true
+		m.draggingMenu = false
+		m.previewDrag = false
+		m.lastMouseKey = ""
+		m.wheelClick = wheelClick{}
+		return m, nil
 	case tea.FocusMsg:
+		m.blurred = false
 		// back on the list (from a chat tab, another app): look again, quietly.
 		// No timer — it only happens when you come back.
 		if !m.loading && time.Since(m.lastScan) > focusRescan {
@@ -371,23 +413,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+		m.search.Width = max(1, m.w-16)
+		m.rename.Width = max(1, m.w-22)
 		m.clamp()
 		return m, nil
-
-	case revealMsg:
-		if m.revealed >= revealDone {
-			return m, nil
-		}
-		m.revealed++
-		longest := 0
-		for _, l := range m.infoLines() {
-			longest = max(longest, ansi.StringWidth(l))
-		}
-		if !m.loading && m.revealed >= longest {
-			m.revealed = revealDone
-			return m, nil
-		}
-		return m, revealTick()
 
 	case loadedMsg:
 		keep := m.selectedKey()
@@ -420,10 +449,10 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		count := countTokens(slices.Clone(m.res.Items), m.tokens)
 		if m.lib { // project files depend on the chats: refresh the library
-			return m, tea.Batch(m.loadLibrary(), count)
+			return m, tea.Batch(m.loadLibrary(), count, m.readLiveChats())
 		}
 		m.libItems = nil // scanned again on the next visit
-		return m, count
+		return m, tea.Batch(count, m.readLiveChats())
 
 	case tokensMsg:
 		m.tokens = msg
@@ -439,16 +468,27 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case claudeResumeChecked:
 		m.checkingClaude = false
-		if _, open := launch.IsOpen(msg.key); msg.alreadyUp || open {
+		if _, open := launch.IsOpen(msg.key); open {
+			return m.openLiveChat(msg.key)
+		}
+		if msg.alreadyUp {
+			if _, live := m.liveChats[msg.key]; live {
+				return m.openLiveChat(msg.key)
+			}
 			m.say("Claude already has this chat open · use that session", true)
 			return m, nil
 		}
 		return m.run(msg.cmd, msg.title, msg.at, msg.key)
+	case paneFocusMsg:
+		if !msg {
+			m.say("already open in a pane · use the terminal's pane switch shortcut", false)
+		}
+		return m, nil
 	case focusMsg:
 		if msg.ok {
 			m.say("switched to the tab \""+msg.title+"\"", false)
 		} else {
-			m.say("already open in the tab \""+msg.title+"\" (could not switch to it)", false)
+			m.say("could not find a unique terminal tab for \""+msg.title+"\"", true)
 		}
 		return m, nil
 	case shareDoneMsg:
@@ -562,6 +602,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case previewMsg:
 		if msg.key == m.previewKey { // drop it if the cursor moved on meanwhile
 			m.preview = msg.turns
+			m.previewLoading = false
 		}
 		return m, nil
 	case readerLoadedMsg:
@@ -626,7 +667,6 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil // just redraw: face() falls back to rest
 
 	case tea.KeyMsg:
-		m.revealed = revealDone // any key skips the intro
 		m.lastKey = time.Now()
 		var woke tea.Cmd
 		if m.asleep { // a key wakes Nox; the scheduler starts again after

@@ -3,6 +3,7 @@
 package launch
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strconv"
@@ -52,20 +53,36 @@ func stopTree(p *os.Process) {
 	}
 }
 
-// focusWT selects the Windows Terminal tab named title via UI Automation. It
-// runs only when you open a chat that is already open, so the PowerShell start
-// (~0.5 s) is paid then and never otherwise.
-func focusWT(title string) bool {
-	const script = `Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+// focusWT selects a unique Windows Terminal tab. Claude decorates its title
+// with symbols such as ✳, ◐ and ◑ as it moves between idle and working.
+func focusWT(titles []string) bool {
+	if len(titles) == 0 {
+		return false
+	}
+	const script = `$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $A=[System.Windows.Automation.AutomationElement]; $P=[System.Windows.Automation.PropertyCondition]
-$tab=New-Object System.Windows.Automation.AndCondition((New-Object $P($A::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)),(New-Object $P($A::NameProperty,$env:JEDKX_TAB)))
-foreach($w in $A::RootElement.FindAll('Children',(New-Object $P($A::ClassNameProperty,'CASCADIA_HOSTING_WINDOW_CLASS')))){
-  $t=$w.FindFirst('Descendants',$tab)
-  if($t){ $t.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); try{$w.SetFocus()}catch{}; exit 0 }
+$tabs=New-Object $P($A::ControlTypeProperty,[System.Windows.Automation.ControlType]::TabItem)
+$windows=New-Object $P($A::ClassNameProperty,'CASCADIA_HOSTING_WINDOW_CLASS')
+$titles=@((ConvertFrom-Json -InputObject $env:JEDKX_TAB) | Where-Object { $_ })
+$candidates=@()
+foreach($w in $A::RootElement.FindAll('Children',$windows)){
+  foreach($tab in $w.FindAll('Descendants',$tabs)){
+    $name=$tab.Current.Name
+    if($titles -ccontains $name -or $titles -ccontains ($name -creplace '^[✳◐◑◒◓] +','')){
+      $candidates+=@{Tab=$tab; Window=$w}
+    }
+  }
 }
-exit 1`
+if($candidates.Count -ne 1){ exit 1 }
+$match=$candidates[0]
+$match.Tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+try { $match.Window.SetFocus() } catch {}
+exit 0`
+
 	c := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-	c.Env = append(os.Environ(), "JEDKX_TAB="+title)
+	data, _ := json.Marshal(titles)
+	c.Env = append(os.Environ(), "JEDKX_TAB="+string(data))
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return c.Run() == nil
 }

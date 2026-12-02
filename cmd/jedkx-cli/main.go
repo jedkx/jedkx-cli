@@ -465,12 +465,20 @@ func doConfig(cfg config.Config, args []string) error {
 		fmt.Println(ui.Dim("file: " + config.File()))
 		return nil
 	case 1:
+		if note, ok := config.Removed(args[0]); ok {
+			fmt.Println(ui.Dim(note))
+			return nil
+		}
 		v, err := config.Get(cfg, args[0])
 		if err == nil {
 			fmt.Println(onOff(v))
 		}
 		return err
 	default:
+		if note, ok := config.Removed(args[0]); ok {
+			fmt.Println(ui.Dim(note))
+			return nil
+		}
 		if err := config.Set(&cfg, args[0], args[1]); err != nil {
 			return err
 		}
@@ -717,10 +725,10 @@ func resumeLast(cfg config.Config) error {
 	if _, open := launch.IsOpen(last.Key()); open || (last.Tool == "claude" && launch.ClaudeActive(last.ID, cmd.Dir)) {
 		return errors.New("this chat is already open; continue in the existing session")
 	}
-	fmt.Println(ui.Dim("  continuing: ") + last.Label())
-	if err := launch.PrepareChat(cmd, cfg); err != nil {
-		return err
+	if err := launch.PrepareInteractive(cmd, cfg); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 	}
+	fmt.Println(ui.Dim("  continuing: ") + last.Label())
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }

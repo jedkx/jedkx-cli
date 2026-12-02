@@ -61,9 +61,9 @@ func TestDoneSequenceUsesConfiguredColor(t *testing.T) {
 func TestProjectTabUsesSelectedPalette(t *testing.T) {
 	dir := t.TempDir()
 	base := config.Default()
-	dawn := base
-	dawn.Theme, dawn.AccentColor = "rose-pine-dawn", "#61508c"
-	first, second := tabSequence(dir, base), tabSequence(dir, dawn)
+	teal := base
+	teal.Theme, teal.AccentColor = "jedkx", "#55e6c1"
+	first, second := tabSequence(dir, base), tabSequence(dir, teal)
 	if first == second || first[:8] != second[:8] {
 		t.Fatalf("expected a new shade in the same project slot: %q, %q", first, second)
 	}

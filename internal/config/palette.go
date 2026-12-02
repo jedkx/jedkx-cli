@@ -14,6 +14,14 @@ type Palette struct {
 	ANSI                             [16]string
 }
 
+// NoxColor is the mascot's foreground in both the launcher and Claude.
+func (p Palette) NoxColor() string {
+	if p.ID == "jedkx" {
+		return "#e8e8eb"
+	}
+	return p.Text
+}
+
 var classic = Palette{
 	ID: "jedkx-classic", Name: "jedkx Classic", Description: "Near-black · bright red",
 	Classic:    true,
@@ -56,43 +64,6 @@ var palettes = [...]Palette{
 		ANSI: [16]string{
 			"#191b20", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
 			"#5c6370", "#ff848f", "#afd88e", "#f1ce88", "#80c2ff", "#dc99ee", "#79d2dd", "#e4e9f0",
-		},
-	},
-	{
-		ID: "catppuccin-mocha", Name: "Catppuccin Mocha", Description: "Ink violet · lavender",
-		Background: "#171521", Text: "#e8e1f5", Muted: "#c4b9d5", Dim: "#aa9dbd",
-		Accent: "#cba6f7", Border: "#624e7b", Success: "#a6e3a1", Warning: "#f9e2af", Error: "#f38ba8",
-		ChartAccent: "#fab38e", FlowchartAccent: "#a8c0ff",
-		Prompt: "#234653", PromptHover: "#305968", Reply: "#272036", Code: "#30364e", Selection: "#493560",
-		Divider: "#3d334e",
-		ANSI: [16]string{
-			"#45475a", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#bac2de",
-			"#585b70", "#f38ba8", "#a6e3a1", "#f9e2af", "#89b4fa", "#f5c2e7", "#94e2d5", "#a6adc8",
-		},
-	},
-	{
-		ID: "nord", Name: "Nord", Description: "Deep slate · ice blue",
-		Background: "#212a35", Text: "#eceff4", Muted: "#c1d0df", Dim: "#9bafc4",
-		Accent: "#88c0d0", Border: "#4d687c", Success: "#a3be8c", Warning: "#ebcb8b", Error: "#e38993",
-		ChartAccent: "#ebcb8b", FlowchartAccent: "#acd5a0",
-		Prompt: "#5a4437", PromptHover: "#6b5343", Reply: "#2d3c4e", Code: "#354d42", Selection: "#2b5061",
-		Divider: "#384a5c",
-		ANSI: [16]string{
-			"#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
-			"#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
-		},
-	},
-	{
-		ID: "rose-pine-dawn", Name: "Rosé Pine Dawn", Description: "Ivory paper · plum",
-		Light:      true,
-		Background: "#f1e8df", Text: "#3e314d", Muted: "#68556e", Dim: "#725e72",
-		Accent: "#61508c", Border: "#aa93a4", Success: "#286983", Warning: "#8c5816", Error: "#9c3e59",
-		ChartAccent: "#256c63", FlowchartAccent: "#9b4f3f",
-		Prompt: "#dac0d1", PromptHover: "#cfadc3", Reply: "#fffbf5", Code: "#dce8e4", Selection: "#dfcddd",
-		Divider: "#d1bdc5",
-		ANSI: [16]string{
-			"#f2e6db", "#9c3e59", "#286983", "#8c5816", "#316e79", "#61508c", "#82504b", "#3e314d",
-			"#725e72", "#a14d67", "#286983", "#8c5816", "#356776", "#61508c", "#82504b", "#3e314d",
 		},
 	},
 }

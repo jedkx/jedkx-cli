@@ -20,7 +20,11 @@ func RunQuery(cfg config.Config, q string) error {
 	if q != "" {
 		m.search.SetValue(q)
 	}
-	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithReportFocus()).Run()
+	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithReportFocus()}
+	if cfg.Mouse { // opt-in: capturing the mouse stops the terminal's own text selection
+		opts = append(opts, tea.WithMouseCellMotion())
+	}
+	_, err := tea.NewProgram(m, opts...).Run()
 	return err
 }
 

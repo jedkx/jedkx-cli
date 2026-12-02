@@ -24,6 +24,17 @@ import (
 
 func (m Model) updateSearch(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch k.String() {
+	case "tab":
+		return m.setTab(m.tabIndex() + 1)
+	case "shift+tab":
+		return m.setTab(m.tabIndex() - 1)
+	case "f6":
+		next, cmd, handled := m.liveKeys("f6")
+		if handled {
+			next.searching = false
+			next.search.Blur()
+			return next, cmd
+		}
 	case "esc":
 		if m.search.Value() != "" {
 			m.search.SetValue("")
@@ -120,6 +131,12 @@ func (m Model) updateKeys(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	var liveCmd tea.Cmd
+	var handled bool
+	m, liveCmd, handled = m.liveKeys(k.String())
+	if handled {
+		return m, liveCmd
+	}
 	switch k.String() {
 	case "q", "ctrl+c":
 		return m, tea.Quit
@@ -131,6 +148,11 @@ func (m Model) updateKeys(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(m.marked) > 0 {
 			m.marked = nil
 			m.say("selection cleared", false)
+			return m, nil
+		}
+		if m.liveFiltered {
+			m.liveFiltered = false
+			m.refilter()
 			return m, nil
 		}
 		if m.search.Value() != "" {
@@ -173,7 +195,11 @@ func (m Model) updateKeys(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "z":
 		m.foldAll()
 	case " ", "space":
-		m.previewOn = !m.previewOn
+		if m.w >= previewMinWidth && m.h >= 18 {
+			m.previewHidden = !m.previewHidden
+		} else {
+			m.previewOn = !m.previewOn
+		}
 		m.previewKey = "" // read again for the current selection
 		m.clamp()
 	case "e", "ctrl+s": // the whole chat as Markdown in Downloads
@@ -297,7 +323,7 @@ func (m Model) updateKeys(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "m": // the "more" menu
-		m.menu, m.menuCursor = true, 0
+		m.menu, m.menuCursor, m.chatMenu = true, 0, false
 		return m, nil
 	case "#": // tags / a short note, found by search
 		if it, ok := m.selected(); ok {
@@ -381,17 +407,14 @@ func (m Model) open(at place) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) resume(cmd *exec.Cmd, it catalog.Item, title string, at place) (tea.Model, tea.Cmd) {
-	if o, open := launch.IsOpen(it.Key()); open { // already running: go there, not a second copy
-		if o.Where == "pane" {
-			m.say("already open beside the list (alt+← → moves between panes)", false)
-			return m, nil
-		}
-		m.say("already open in the tab \""+o.Title+"\"", false)
-		title := o.Title
-		return m, func() tea.Msg { return focusMsg{title, launch.Focus(title)} }
+	if _, open := launch.IsOpen(it.Key()); open { // already running: go there, not a second copy
+		return m.openLiveChat(it.Key())
 	}
 	if it.Tool != "claude" {
 		return m.run(cmd, title, at, it.Key())
+	}
+	if live, ok := m.liveChats[it.Key()]; ok && live.background {
+		return m.openLiveChat(it.Key())
 	}
 	if m.checkingClaude {
 		return m, nil
@@ -410,6 +433,8 @@ type claudeResumeChecked struct {
 	key       string
 	alreadyUp bool
 }
+
+type paneFocusMsg bool
 
 // handOff continues a chat in the other tool: the chat goes to a Markdown file
 // and the other tool starts in the same folder, in a new tab, asked to read it.
@@ -471,15 +496,14 @@ type focusMsg struct {
 	ok    bool
 }
 
-func (m Model) run(cmd *exec.Cmd, title string, at place, key string) (tea.Model, tea.Cmd) {
+func (m Model) run(cmd *exec.Cmd, title string, at place, key string) (Model, tea.Cmd) {
 	if err := launch.Ready(cmd); err != nil {
 		m.say(err.Error(), true)
 		m.react(moodSurprised)
 		return m, nil
 	}
-	if err := launch.PrepareChat(cmd, m.cfg); err != nil {
+	if err := launch.PrepareInteractive(cmd, m.cfg); err != nil {
 		m.say(err.Error(), true)
-		return m, nil
 	}
 	if at == splitPane { // may first wait for the old pane to close: not on the UI
 		t := ansi.Truncate(title, 30, "…")

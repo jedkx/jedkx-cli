@@ -103,7 +103,7 @@ jedkx-cli plugins             Claude Code plugins and MCP servers (enable|disabl
 jedkx-cli share [on|off]      shared skills + AGENTS.md, chats seen from both apps (--only skills,md,mcp, --dry-run)
 jedkx-cli login [codex]       sign in with another account
 jedkx-cli setup               theme and terminal profile (--only claude|terminal, --undo)
-jedkx-cli config [key [on|off]]   update.check, update.auto, animation, claude, codex
+jedkx-cli config [key [on|off]]   update.check, update.auto, animation, claude, codex, mouse, claude.deck
 jedkx-cli update [--check]    install the latest release
 jedkx-cli uninstall           remove it (--dry-run, --purge, --yes)
 ```
@@ -148,29 +148,32 @@ color has its own setting. Claude supplies the title and status for new Claude t
 default. Choose **Fixed jedkx title** if you use the name from the session list to identify and
 focus the tab.
 
-**Settings › Theme** offers jedkx Classic by default, Classic Cyan, Classic Violet, Classic Amber,
-the charcoal-and-teal jedkx palette,
-[Catppuccin Mocha](https://github.com/catppuccin/windows-terminal),
-[Nord](https://www.nordtheme.com/docs/colors-and-palettes/), and
-[Rosé Pine Dawn](https://rosepinetheme.com/palette/). The palette applies immediately in the
+**Settings › Theme** offers jedkx Classic by default, Classic Cyan, Classic Violet, Classic Amber
+and the charcoal-and-teal jedkx palette. The palette applies immediately in the
 launcher and to new Claude tabs when the Claude and Windows Terminal integrations are installed.
 Individual color overrides carry across palettes.
 
-**Claude live chat view** in Settings loads the bundled `jedkx-chat` mod and fullscreen renderer
-into Claude sessions opened by jedkx-cli. Prompts and replies use Claude's native transcript
-layout. Expand a completed tool row for **IN**, **OUT**, and the full native output.
-Turn on **Claude reply frame** in Settings for a bordered reply surface. The default
-is the open transcript layout.
-The **···** menu below a reply shows copy controls and a local bookmark.
-Simple Markdown tables and Mermaid chains and bar charts render as selectable terminal text,
-with a **Copy source** action. Complex Markdown and Mermaid blocks use Claude's usual text view.
-**Settings > Claude Code colors** controls the blue prompt strip, the reply background and
-border, and the code and command background when the jedkx Claude theme is active.
-The prompt toolbar opens saved replies, Claude's Focus view or the checkpoint picker. **Diff**
-prepares `/diff` in the empty prompt, then Enter opens Claude's Git diff panel. Approval, diff
-review and rewind are handled by Claude. Press `Ctrl+O` to see the full
-transcript. Use a recent Claude Code version with mod support. The design was inspired by
-[Moonlight's mod-transcript](https://github.com/v-amorim/moonlight-claude-mods/blob/main/mod-transcript/README.md).
+Claude opens in its native interface. jedkx manages session navigation and live status from its own screen.
+`jedkx-cli config claude.deck on` opts in to the jedkx deck for Claude chats opened after that
+(off by default): while a turn runs, "working…" glimmers above the prompt, a light sweeping across it left to right;
+it rests when the window loses focus, under reduced motion, or with `animation` off.
+
+The jedkx session list shows a **Live sessions** summary. Click **Working**, **Waiting**
+or **Ready** to filter the list, and click again or press Escape to clear the filter.
+Claude Code reports live status through its local session list. Chats tracked by the
+launcher without detailed status appear as open. Live status is read when the list opens,
+when you come back to it and on a rescan. While a session works and the list has the focus, the
+**◉ Live** strip shows a moving trace and reads the status again every few seconds; otherwise
+nothing runs in the background. Press **F6** to focus Live Sessions,
+use **↑ / ↓** to move through the sessions, and press **Enter** to switch to the
+running chat or attach to its background session. **Esc** goes back to the chat list.
+
+With the mouse (on by default; `jedkx-cli config mouse off` gives the terminal its own text
+selection back), click a chat to preview it, double-click to open it, and right-click or click **···**
+for chat actions. Click a project heading to fold or expand it. On wide terminals,
+drag the preview divider to resize it. In a narrow pane the preview opens under the
+list. The mouse wheel scrolls the list or preview under the pointer. The `animation`
+setting controls selection, preview and drawer transitions.
 
 When resuming a Claude chat, jedkx also checks Claude's active-session list for a session
 already open in another client. Older Claude versions continue to use jedkx's own tab markers.

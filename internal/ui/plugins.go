@@ -119,9 +119,7 @@ func (m Model) plugView() string {
 		}
 	}
 	left := " " + m.styles.sBold.Render("PLUGINS & MCP") + m.styles.sDim.Render(fmt.Sprintf("  %d plugins · %d mcp", np, nm))
-	right := m.tabsFit(w - ansi.StringWidth(left) - 2)
-	gap := max(1, w-ansi.StringWidth(left)-ansi.StringWidth(right))
-	b.WriteString(ansi.Truncate(left+strings.Repeat(" ", gap)+right, w-1, "…") + "\n" + m.styles.sRule.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(m.tabHeader(left, ""))
 	rows := m.libRows()
 	for r := 0; r < rows; r++ {
 		i := m.plugOffset + r

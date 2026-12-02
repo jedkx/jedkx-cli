@@ -18,20 +18,20 @@ type paletteStyles struct {
 func stylesFor(p config.Palette) paletteStyles {
 	fg := func(color string) lipgloss.Style { return lipgloss.NewStyle().Foreground(lipgloss.Color(color)) }
 	text, muted, success := fg(p.Text), fg(p.Muted), fg(p.Success)
-	rule, nox, title := p.Border, p.Text, p.Text
+	rule, title := p.Border, p.Text
 	if p.Divider != "" {
 		rule = p.Divider
 	}
 	selectFill, searchFill := p.Selection, p.Code
 	contextWarning, contextFull := p.Warning, p.Error
 	if p.ID == "jedkx" {
-		rule, nox, title = "#313742", "#e8e8eb", "#e2e2e2"
+		rule, title = "#313742", "#e2e2e2"
 		selectFill, searchFill = "#1d383b", "#222b36"
 		contextWarning, contextFull = "#6b5a2a", "#7a2a2a"
 	}
 	return paletteStyles{
 		sText: text, sMuted: muted, sDim: fg(p.Dim), sAccent: fg(p.Accent), sBold: text.Bold(true),
-		sOK: success, sWarn: fg(p.Warning), sNox: fg(nox), sNeon: success, sTitle: fg(title), sRule: fg(rule),
+		sOK: success, sWarn: fg(p.Warning), sNox: fg(p.NoxColor()), sNeon: success, sTitle: fg(title), sRule: fg(rule),
 		sCtxHalf: fg(contextWarning), sCtxFull: fg(contextFull),
 		cSelect: lipgloss.Color(selectFill), cSearch: lipgloss.Color(searchFill),
 		toolStyle: map[string]lipgloss.Style{"claude": text, "codex": muted},

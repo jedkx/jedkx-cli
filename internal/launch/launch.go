@@ -25,19 +25,6 @@ import (
 	"github.com/jedkx/jedkx-cli/internal/setup"
 )
 
-// PrepareChat applies the selected presentation to a Claude session launch.
-func PrepareChat(cmd *exec.Cmd, cfg config.Config) error {
-	if !claudeInside(cmd) ||
-		(len(cmd.Args) > 1 && cmd.Args[1] == "/login") {
-		return nil
-	}
-	palette := cfg.Palette()
-	return chatview.Prepare(cmd, chatview.Options{
-		Mod: cfg.ClaudeChatView, ReplyFrame: cfg.ClaudeReplyFrame,
-		ChartAccent: palette.ChartAccent, FlowchartAccent: palette.FlowchartAccent,
-	})
-}
-
 // HostKind is the terminal multiplexer that can open panes and tabs for us.
 type HostKind int
 
@@ -73,8 +60,35 @@ func Ready(cmd *exec.Cmd) error {
 	return nil
 }
 
+// PrepareInteractive adds the jedkx header mod to a local Claude chat, only when
+// the user turned it on (claude.deck); otherwise Claude starts untouched.
+func PrepareInteractive(cmd *exec.Cmd, cfg config.Config) error {
+	if !cfg.ClaudeDeck || len(cmd.Args) == 0 || !isClaude(cmd.Args[0]) {
+		return nil
+	}
+	if len(cmd.Args) > 1 && (cmd.Args[1] == "/login" || cmd.Args[1] == "attach") {
+		return nil
+	}
+	return chatview.PrepareHeader(cmd, cfg)
+}
+
 // besideShare is how much of the width the opened session gets; the list keeps the rest.
-const besideShare = 75
+const besideShare = 68
+
+// FocusOwnedPane selects the right-hand pane only if it is this list's chat.
+func FocusOwnedPane(wrapperPID int) bool {
+	data, err := os.ReadFile(paneFile(os.Getpid()))
+	if err != nil || strings.TrimSpace(string(data)) != fmt.Sprint(wrapperPID) {
+		return false
+	}
+	switch Host() {
+	case HostWindowsTerminal:
+		return exec.Command("wt.exe", "-w", "0", "move-focus", "right").Run() == nil
+	case HostTmux:
+		return exec.Command("tmux", "select-pane", "-R").Run() == nil
+	}
+	return false
+}
 
 // SplitPane opens cmd in a pane to the right of the list and returns immediately.
 // The pane is owned by this process: it closes when jedkx-cli exits (see pane.go).
@@ -174,12 +188,16 @@ func Editor(dir string) error {
 // Focus brings the tab with this title to the front: tmux selects the window,
 // Windows Terminal is asked through UI Automation (WT has no command for it).
 // false when it could not be found (e.g. you renamed the tab).
-func Focus(title string) bool {
+func Focus(titles ...string) bool {
 	switch Host() {
 	case HostTmux:
-		return exec.Command("tmux", "select-window", "-t", "="+title).Run() == nil
+		for _, title := range titles {
+			if title != "" && exec.Command("tmux", "select-window", "-t", "="+title).Run() == nil {
+				return true
+			}
+		}
 	case HostWindowsTerminal:
-		return focusWT(title)
+		return focusWT(titles)
 	}
 	return false
 }

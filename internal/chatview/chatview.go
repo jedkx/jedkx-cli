@@ -1,4 +1,4 @@
-// Package chatview supplies the optional jedkx mod for interactive Claude Code.
+// Package chatview supplies the optional jedkx-deck mod for interactive Claude Code.
 package chatview
 
 import (
@@ -12,73 +12,74 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/jedkx/jedkx-cli/internal/config"
 	"github.com/jedkx/jedkx-cli/internal/paths"
 )
 
-//go:embed plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json plugin/hooks/*.tsx plugin/renderer.json
-var plugin embed.FS
+//go:embed header/.claude-plugin/plugin.json header/hooks/hooks.json header/hooks/*.tsx header/hooks/deck.ts
+var header embed.FS
 
-type Options struct {
-	Mod, ReplyFrame              bool
-	ChartAccent, FlowchartAccent string
+// sessionData is hooks/session-data.ts: what the deck mod reads at load
+// (see header/hooks/session-data.ts for the same shape, used by tsc and tests).
+type sessionData struct {
+	Motion    bool   `json:"motion"`
+	NoxColor  string `json:"noxColor"`
+	Accent    string `json:"accent"`
+	Highlight string `json:"highlight"`
+	Success   string `json:"success"`
+	Warning   string `json:"warning"`
+	Error     string `json:"error"`
+	Dim       string `json:"dim"`
+	Text      string `json:"text"`
 }
 
-// Prepare adds the selected mod and its display settings to this Claude process.
-func Prepare(cmd *exec.Cmd, options Options) error {
-	if !options.Mod {
-		return nil
-	}
-	dir, err := materialize(paths.CacheDir())
+// PrepareHeader adds the jedkx-deck mod to this Claude process: "working…"
+// above the prompt while a turn runs.
+func PrepareHeader(cmd *exec.Cmd, cfg config.Config) error {
+	p := cfg.Palette()
+	data, err := json.Marshal(sessionData{
+		Motion: cfg.Animation, NoxColor: p.NoxColor(),
+		Accent: p.Accent, Highlight: p.ChartAccent, Success: p.Success,
+		Warning: p.Warning, Error: p.Error, Dim: p.Dim, Text: p.Text,
+	})
 	if err != nil {
-		return fmt.Errorf("prepare Claude chat view: %w", err)
+		return err
 	}
-	settings := filepath.Join(dir, "renderer.json")
-	env := make(map[string]string)
-	if options.ReplyFrame {
-		env["JEDKX_CLAUDE_REPLY_FRAME"] = "1"
+	module := append([]byte("export default "), data...)
+	dir, err := materializePlugin(paths.CacheDir(), header, "header", map[string][]byte{"hooks/session-data.ts": module})
+	if err != nil {
+		return fmt.Errorf("prepare the jedkx deck: %w", err)
 	}
-	if options.ChartAccent != "" {
-		env["JEDKX_CLAUDE_CHART_ACCENT"] = options.ChartAccent
-	}
-	if options.FlowchartAccent != "" {
-		env["JEDKX_CLAUDE_FLOWCHART_ACCENT"] = options.FlowchartAccent
-	}
-	if len(env) > 0 {
-		opts := map[string]any{"tui": "fullscreen", "env": env}
-		data, err := json.Marshal(opts)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(data)
-		settings = filepath.Join(paths.CacheDir(), "claude-settings", fmt.Sprintf("%x.json", sum[:12]))
-		if err := writeChanged(settings, data); err != nil {
-			return fmt.Errorf("prepare Claude chat settings: %w", err)
-		}
-	}
-	cmd.Args = append(cmd.Args, "--plugin-dir", dir, "--settings", settings)
+	cmd.Args = append(cmd.Args, "--plugin-dir", dir)
 	return nil
 }
 
 // A new version gets a new location so existing sessions keep their own mod.
-func materialize(cache string) (string, error) {
+func materializePlugin(cache string, contents embed.FS, root string, generated map[string][]byte) (string, error) {
 	files := make(map[string][]byte)
 	hash := sha256.New()
-	err := fs.WalkDir(plugin, "plugin", func(name string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(contents, root, func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		data, err := plugin.ReadFile(name)
+		data, err := contents.ReadFile(name)
 		if err != nil {
 			return err
 		}
 		hash.Write([]byte(name))
 		hash.Write([]byte{0})
 		hash.Write(data)
-		files[name[len("plugin/"):]] = data
+		files[name[len(root)+1:]] = data
 		return nil
 	})
 	if err != nil {
 		return "", err
+	}
+	for name, data := range generated {
+		hash.Write([]byte(name))
+		hash.Write([]byte{0})
+		hash.Write(data)
+		files[name] = data
 	}
 	dir := filepath.Join(cache, fmt.Sprintf("claude-chat-%x", hash.Sum(nil)[:12]))
 	for name, data := range files {

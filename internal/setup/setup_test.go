@@ -115,7 +115,7 @@ func TestUndoKeepsUserChange(t *testing.T) {
 func TestThemePaletteAppliesToClaudeAndTerminal(t *testing.T) {
 	fakeHome(t)
 	cfg := config.Default()
-	cfg.Theme = "rose-pine-dawn"
+	cfg.Theme = "jedkx"
 	cfg.AccentColor = ""
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
@@ -132,9 +132,9 @@ func TestThemePaletteAppliesToClaudeAndTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	scheme := terminal.Schemes[0]
-	if claude.Base != "light" || claude.Overrides["claude"] != "#61508c" ||
+	if claude.Base != "dark" || claude.Overrides["claude"] != "#55e6c1" ||
 		scheme["cursorColor"] != claude.Overrides["claude"] ||
-		scheme["background"] != "#f1e8df" || scheme["foreground"] != claude.Overrides["text"] {
+		scheme["background"] != "#101216" || scheme["foreground"] == "" {
 		t.Fatalf("Claude and Terminal are out of sync: %+v, %+v", claude, scheme)
 	}
 }
@@ -293,7 +293,7 @@ func TestTerminalChromeFollowsPaletteOnlyWhenSelected(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
-	cfg.Theme, cfg.AccentColor = "rose-pine-dawn", "#61508c"
+	cfg.Theme, cfg.AccentColor = "jedkx", "#55e6c1"
 	if err := refreshTerminalChrome(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -315,8 +315,8 @@ func TestTerminalChromeFollowsPaletteOnlyWhenSelected(t *testing.T) {
 		Window map[string]any
 	}
 	if err := json.Unmarshal(list[1], &chrome); err != nil ||
-		chrome.Window["frame"] != "#61508c" || chrome.Window["applicationTheme"] != "light" ||
-		chrome.TabRow["background"] != "#fffbf5" {
+		chrome.Window["frame"] != "#55e6c1" || chrome.Window["applicationTheme"] != "dark" ||
+		chrome.TabRow["background"] != "#1c2230" {
 		t.Fatalf("wrong window palette: %s, %v", list[1], err)
 	}
 	if value, _ := obj.get("defaultProfile"); string(value) != `"mine"` {

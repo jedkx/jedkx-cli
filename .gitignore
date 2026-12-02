@@ -2,4 +2,4 @@ dist/
 *.exe
 *.test
 *.out
-internal/chatview/plugin/tsconfig.json
+internal/chatview/header/tsconfig.json

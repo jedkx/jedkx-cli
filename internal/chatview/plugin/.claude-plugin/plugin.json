@@ -1,7 +1,0 @@
-{
-  "name": "jedkx-chat",
-  "version": "0.1.0",
-  "description": "A quieter live Claude transcript with message cards, copy controls and expandable tool output.",
-  "author": {"name": "jedkx-cli contributors"},
-  "license": "MIT"
-}

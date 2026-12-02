@@ -85,12 +85,12 @@ func RunPane(args []string) int {
 			cmd.Env = append(cmd.Env, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1", fixedTabTitleEnv+"=1")
 		}
 	}
+	unmark := mark(key, title, where)
+	defer unmark()
 	if err := cmd.Start(); err != nil {
 		os.Stderr.WriteString(err.Error() + "\n")
 		return 1
 	}
-	unmark := mark(key, title, where)
-	defer unmark()
 	if owner > 0 { // the list's pane is this one now
 		defer ownPane(owner)()
 	}
